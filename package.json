@@ -1,0 +1,20 @@
+{
+  "name": "workforce",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WORKFORCE — mobile-first PWA darbo laiko registracijai QR kodu, darbo istorijai ir darbuotojų dokumentams (Vercel + Supabase).",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/serve.mjs",
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs",
+    "assets": "python3 scripts/gen_assets.py",
+    "test:db": "bash tests/db/run.sh",
+    "test:e2e": "node tests/e2e.mjs",
+    "test:install": "node tests/install-test.mjs"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0"
+  }
+}

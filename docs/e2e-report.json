@@ -1,0 +1,282 @@
+{
+  "date": "2026-11-29T16:01:42.993Z",
+  "passed": 55,
+  "failed": 0,
+  "results": [
+    {
+      "name": "Service worker užregistruotas ir aktyvus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Service worker valdo puslapį po perkrovimo",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Manifestas be klaidų",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Manifestas: name/short_name = WORKFORCE",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Manifestas: display standalone, portretas, spalvos",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Manifestas: maskable 192 ir 512 ikonos",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Manifestas: 3 spartieji veiksmai (shortcuts)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Visos manifesto ikonos/ekrano nuotraukos pasiekiamos (18)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Chrome diegiamumo patikra: klaidų nėra",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Naršyklė pasiūlė diegimą (beforeinstallprompt)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Rodomas mygtukas „Įdiegti WORKFORCE“",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Neprisijungęs nukreipiamas į prisijungimą",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Neteisingas slaptažodis: aiški klaida lietuviškai",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Apatinė navigacija: 5 punktai lietuviškai",
+      "ok": true,
+      "detail": "Pagrindinis | QR registracija | Darbo istorija | Dokumentai | Profilis"
+    },
+    {
+      "name": "Pagrindiniame ekrane kamera nenaudojama",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Visi mygtukai ≥ 44 px aukščio (lietimui)",
+      "ok": true,
+      "detail": "min 44 px"
+    },
+    {
+      "name": "Nėra horizontalaus slinkimo (393 px)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "iPhone (ne įdiegta): rodomas kvietimas įdiegti",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Atidarius QR: pirmiausia paaiškinimas, kamera dar nekviečiama",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Paspaudus „Įjungti kamerą“ paleidžiama galinė kamera",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Svetimas QR atpažįstamas ir atmetamas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Po nuskaitymo rodomas atvykimo patvirtinimas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Po nuskaitymo kamera išjungiama",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Pagrindiniame ekrane būsena „Darbe nuo …“",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "QR nuoroda /q/<kodas> (telefono kamera) veikia; dublikatas neįrašomas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Rankinis kodas formatuojamas XXXX-XXXX",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Objektas su geozona prašo vietos tik tada, kai reikia",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Esant toli nuo objekto registracija atmetama",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Darbo istorija: mėnesio suma ir dienos",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Dokumento įkėlimas: būsena „Laukia peržiūros“",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Netinkamas failo tipas atmetamas naršyklėje",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "iPhone: push pranešimams reikia įdiegti programėlę (paaiškinta)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Diegimo puslapis: iPhone instrukcija (4 žingsniai, Safari → Bendrinti → Įtraukti → Pridėti)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Be ryšio: programėlė atsidaro iš talpyklos (ne naršyklės klaida)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Be ryšio: aiškiai pranešama, kad registracija negalima",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Be ryšio lankomumas neišsiųstas ir neeilinamas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Talpykloje tik statiniai failai (34), jokių API/dokumentų",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Atsijungus sesija išvaloma",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Atmetus naršyklės leidimo langą: rodoma pagalba, programėlė nestringa",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Užblokuotas leidimas aptinkamas iš anksto (be kameros užklausos)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Leidimas atmestas: rodoma Android instrukcija kaip įjungti kamerą",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Leidimas atmestas: siūlomas rankinis kodas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Diegimo puslapis: Android instrukcija (Chrome → Įdiegti programą → patvirtinti)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Nepalaikoma naršyklė: aiškus pranešimas ir rankinis kodas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Rankinis kodas be kameros: registracija patvirtinta",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Administratorius nukreipiamas į /admin",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Atskira administratoriaus navigacija",
+      "ok": true,
+      "detail": "Apžvalga | Darbuotojai | Dokumentai | Lankomumas | Objektai"
+    },
+    {
+      "name": "XSS: kenkėjiškas vardas rodomas kaip tekstas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Paskyros patvirtinimas veikia",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Atmetimo priežasties šablonai",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Mėnesio CSV eksportas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Objekto QR kodas sugeneruotas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Kompiuteryje navigacija kairėje (≥ 960 px)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Jokių CSP pažeidimų",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Jokių JavaScript klaidų",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
