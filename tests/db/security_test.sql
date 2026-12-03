@@ -169,4 +169,170 @@ set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0
 select t_assert((register_attendance(:'kaunas_token')->>'error')='invalid_code', 'senas QR po pakeitimo nebegalioja');
 select t_assert((register_attendance(:'new_token')->>'ok')::boolean, 'naujas QR veikia');
 commit;
+-- =====================================================================
+-- 10. Projekto vadovas ir lankomumo tvirtinimas
+-- =====================================================================
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-0000000000b1','vadovas@wf.lt','{"full_name":"Vytas Vadovas"}');
+update profiles set role='manager', status='approved' where email='vadovas@wf.lt';
+select t_assert((select role from profiles where email='vadovas@wf.lt')='manager', 'adminas (SQL) gali paskirti projekto vadovą');
+
+-- Jonas: nauji nuskaitymai laukia patvirtinimo, vadovui pranešama
+update attendance set created_at = created_at - interval '2 days';
+delete from notifications where kind = 'attendance_pending';
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000e';
+select register_attendance(:'new_token') as s1 \gset
+select t_assert((:'s1'::jsonb->>'kind')='check_in' and (:'s1'::jsonb->>'approval_status')='pending', 'nuskaitymas -> laukia patvirtinimo');
+select t_assert((select count(*) from attendance where approval_status='approved' and id=(:'s1'::jsonb->>'id')::uuid)=0, 'darbuotojas nemato savo įrašo kaip patvirtinto');
+do $$ begin
+  begin perform approve_attendance(array[(select id from attendance order by created_at desc limit 1)]);
+    raise exception 'FAIL: darbuotojas patvirtino';
+  exception when insufficient_privilege then raise notice 'PASS: darbuotojas negali tvirtinti (RPC)'; end;
+end $$;
+update attendance set approval_status='approved' where user_id=auth.uid();
+select t_assert((select approval_status from attendance where id=(:'s1'::jsonb->>'id')::uuid)='pending', 'darbuotojas negali tvirtinti (tiesiogiai, 0 eilučių)');
+commit;
+select t_assert((select count(*) from notifications n join profiles p on p.id=n.user_id where p.role='manager' and n.kind='attendance_pending')=1, 'vadovui pranešta apie naują atvykimą');
+select t_assert((select count(*) from notifications n join profiles p on p.id=n.user_id where p.role='admin' and n.kind='attendance_pending')=0, 'adminas negauna pranešimo, kai yra vadovas');
+
+-- Vadovas tvirtina
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select t_assert((select count(*) from profiles) >= 4, 'vadovas mato darbuotojų profilius');
+select t_assert((select count(*) from attendance where user_id='00000000-0000-0000-0000-00000000000e') > 0, 'vadovas mato darbuotojų lankomumą');
+select t_assert(approve_attendance(array[(:'s1'::jsonb->>'id')::uuid])=1, 'vadovas patvirtina įrašą');
+select t_assert((select approved_by from attendance where id=(:'s1'::jsonb->>'id')::uuid)='00000000-0000-0000-0000-0000000000b1', 'approved_by = vadovas');
+select t_assert(approve_attendance(array[(:'s1'::jsonb->>'id')::uuid])=0, 'pakartotinis tvirtinimas nieko nekeičia');
+select t_assert((select count(*) from documents)=0, 'vadovas nemato darbuotojų dokumentų');
+select t_assert((select count(*) from storage.objects)=0, 'vadovas nemato dokumentų failų');
+update profiles set job_title='X' where email='jonas@wf.lt';
+select t_assert((select job_title from profiles where email='jonas@wf.lt') is distinct from 'X', 'vadovas negali redaguoti darbuotojo profilio');
+do $$ begin
+  begin update profiles set role='admin' where id=auth.uid(); raise exception 'FAIL: vadovas tapo adminu';
+  exception when insufficient_privilege then raise notice 'PASS: vadovas negali pasikelti į adminą'; end;
+  begin perform rotate_workplace_qr((select id from workplace_names limit 1)); raise exception 'FAIL: vadovas pakeitė QR';
+  exception when insufficient_privilege then raise notice 'PASS: vadovas negali keisti QR (tik adminas)'; end;
+end $$;
+delete from attendance where user_id='00000000-0000-0000-0000-00000000000e';
+select t_assert((select count(*) from attendance where user_id='00000000-0000-0000-0000-00000000000e') > 0, 'vadovas negali trinti įrašų (tik adminas)');
+select admin_dashboard() as md \gset
+select t_assert((:'md'::jsonb ? 'pending_attendance'), 'vadovas mato suvestinę su laukiančiais įrašais');
+commit;
+
+-- Vadovas negali tvirtinti / keisti SAVO įrašų; tai daro adminas
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select register_attendance(:'new_token') as m1 \gset
+select t_assert(approve_attendance(array[(:'m1'::jsonb->>'id')::uuid])=0, 'vadovas negali patvirtinti savo atvykimo');
+do $$ begin
+  begin update attendance set approval_status='approved' where user_id=auth.uid(); raise exception 'FAIL: vadovas patvirtino save';
+  exception when insufficient_privilege then raise notice 'PASS: tiesioginis savęs tvirtinimas blokuotas'; end;
+  begin update attendance set created_at = created_at - interval '2 hours' where user_id=auth.uid(); raise exception 'FAIL: vadovas pakeitė savo laiką';
+  exception when insufficient_privilege then raise notice 'PASS: vadovas negali keisti savo laiko'; end;
+  begin insert into attendance (user_id, workplace_id, kind, source) select auth.uid(), id, 'check_out', 'admin' from workplace_names limit 1;
+    raise exception 'FAIL: vadovas įrašė sau rankinį įrašą';
+  exception when insufficient_privilege then raise notice 'PASS: vadovas negali sau pridėti rankinio įrašo'; end;
+end $$;
+commit;
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t_assert(approve_attendance(array[(:'m1'::jsonb->>'id')::uuid])=1, 'adminas patvirtina vadovo įrašą');
+commit;
+
+-- Atmetimas su priežastimi; atmestas įrašas nesiskaičiuoja ir neuždaro pamainos
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+do $$ begin
+  begin perform reject_attendance((select id from attendance where user_id='00000000-0000-0000-0000-00000000000f' limit 1), 'x');
+    raise exception 'FAIL: atmesta be priežasties';
+  exception when invalid_parameter_value then raise notice 'PASS: atmetimui būtina priežastis'; end;
+end $$;
+commit;
+update attendance set created_at = created_at - interval '3 hours' where user_id='00000000-0000-0000-0000-00000000000e';
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000e';
+select register_attendance(:'new_token') as s2 \gset
+select t_assert((:'s2'::jsonb->>'kind')='check_out', 'išvykimas po 3 val. -> check_out');
+commit;
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select reject_attendance((:'s2'::jsonb->>'id')::uuid, 'Nebuvo darbo vietoje');
+commit;
+select t_assert((select approval_status from attendance where id=(:'s2'::jsonb->>'id')::uuid)='rejected', 'įrašas atmestas');
+select t_assert(exists(select 1 from notifications n join profiles p on p.id=n.user_id where p.email='jonas@wf.lt' and n.kind='attendance_rejected' and n.body like '%Nebuvo darbo vietoje%'), 'darbuotojui pranešta apie atmetimą su priežastimi');
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000e';
+select register_attendance(:'new_token') as s3 \gset
+select t_assert((:'s3'::jsonb->>'kind')='check_out', 'atmestas išvykimas nesiskaito: kitas nuskaitymas vėl išvykimas');
+commit;
+
+-- Rankinis vadovo įrašas darbuotojui – iškart patvirtintas
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+insert into attendance (user_id, workplace_id, kind, source, created_at)
+  select '00000000-0000-0000-0000-00000000000f', id, 'check_in', 'admin', now() - interval '30 days' from workplace_names limit 1;
+commit;
+select t_assert((select approval_status from attendance where user_id='00000000-0000-0000-0000-00000000000f' and source='admin')='approved', 'vadovo rankinis įrašas iškart patvirtintas');
+
+-- =====================================================================
+-- 11. Darbo laiko skaičiavimas (work_shifts) ir savaitės žiniaraštis
+-- =====================================================================
+delete from attendance where user_id='00000000-0000-0000-0000-00000000000e';
+insert into attendance (user_id, workplace_id, kind, source, created_at, approval_status, rejection_reason)
+select '00000000-0000-0000-0000-00000000000e', (select id from workplaces where name='Sandėlis Kaunas'), k::attendance_kind, 'qr',
+       (t::timestamp at time zone 'Europe/Vilnius'), s::approval_status, case when s = 'rejected' then 'Testas' end
+from (values
+  ('check_in',  '2026-11-16 07:00', 'approved'), ('check_out', '2026-11-16 15:30', 'approved'),   -- Pr 8:30
+  ('check_in',  '2026-11-17 07:00', 'approved'), ('check_out', '2026-11-17 16:00', 'pending'),    -- An 9:00 (laukia)
+  ('check_in',  '2026-11-18 07:00', 'approved'),                                                   -- Tr pamirštas išvykimas
+  ('check_in',  '2026-11-19 07:00', 'rejected'), ('check_out', '2026-11-19 15:00', 'approved'),   -- Kt atmestas atvykimas
+  ('check_in',  '2026-11-20 22:00', 'approved'), ('check_out', '2026-11-21 02:30', 'approved')    -- Pn naktinė 4:30
+) v(k, t, s);
+select t_assert((select minutes from work_shifts('2026-11-16','2026-11-16')) = 510, 'pirmadienis: 8 val. 30 min.');
+select t_assert((select status from work_shifts('2026-11-17','2026-11-17')) = 'pending', 'antradienis: laukia patvirtinimo');
+select t_assert((select status from work_shifts('2026-11-18','2026-11-18')) = 'unclosed', 'trečiadienis: pamirštas išvykimas');
+select t_assert((select count(*) from work_shifts('2026-11-19','2026-11-19')) = 0, 'ketvirtadienis: atmestas atvykimas nesiskaičiuoja');
+select t_assert((select minutes from work_shifts('2026-11-20','2026-11-20')) = 270 and (select count(*) from work_shifts('2026-11-21','2026-11-21')) = 0,
+  'naktinė pamaina priskiriama atvykimo dienai (4 val. 30 min.)');
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000f';
+select t_assert((select count(*) from work_shifts('2026-11-16','2026-11-22')) = 0, 'Ona nemato Jono pamainų');
+do $$ begin
+  begin perform week_timesheet('2026-11-16'); raise exception 'FAIL: darbuotojas gavo žiniaraštį';
+  exception when insufficient_privilege then raise notice 'PASS: žiniaraštis tik vadovui'; end;
+end $$;
+commit;
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000e';
+select t_assert((select sum(minutes) from work_shifts('2026-11-16','2026-11-22')) = 1320, 'Jonas mato savo savaitę: 22 val.');
+commit;
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select week_timesheet('2026-11-16') as wt \gset
+select t_assert((select (e->>'approved')::int = 780 and (e->>'pending')::int = 540
+                   from jsonb_array_elements(:'wt'::jsonb->'employees') e where e->>'email'='jonas@wf.lt'),
+  'žiniaraštis: patvirtinta 13 val., laukia 9 val.');
+select t_assert((select (e->'days'->'2026-11-18'->>'unclosed')::boolean
+                   from jsonb_array_elements(:'wt'::jsonb->'employees') e where e->>'email'='jonas@wf.lt'),
+  'žiniaraštis pažymi pamirštą išvykimą');
+select t_assert((select count(*) from jsonb_array_elements(:'wt'::jsonb->'employees') e where e->>'email'='admin@wf.lt')=0,
+  'administratorius be darbo valandų į žiniaraštį neįtraukiamas');
+do $$ begin
+  begin perform week_timesheet('2026-11-17'); raise exception 'FAIL: priimta ne pirmadienio data';
+  exception when invalid_parameter_value then raise notice 'PASS: savaitė prasideda pirmadienį'; end;
+end $$;
+commit;
+select t_assert(send_weekly_summaries('2026-11-16') >= 1, 'penktadienio suvestinė išsiųsta');
+select t_assert(exists(select 1 from notifications n join profiles p on p.id=n.user_id where p.email='jonas@wf.lt' and n.kind='week_summary' and n.body like '%22 val. 00 min.%'),
+  'darbuotojas gavo savaitės sumą (22 val. 00 min.)');
+select t_assert(exists(select 1 from notifications n join profiles p on p.id=n.user_id where p.role='manager' and n.kind='week_report'), 'vadovas gavo savaitės žiniaraščio pranešimą');
+begin;
+set local role anon;
+do $$ begin
+  begin perform work_shifts('2026-11-16','2026-11-22'); raise exception 'FAIL: anon kvietė work_shifts';
+  exception when insufficient_privilege then raise notice 'PASS: anon negali skaičiuoti darbo laiko'; end;
+end $$;
+commit;
+
 select 'ALL DB TESTS PASSED' as result;
