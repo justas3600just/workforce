@@ -9,8 +9,8 @@ const now = () => new Date();
 const iso = (d) => new Date(d).toISOString();
 const vilnius = (dayOffset, hh, mm) => {
   // Vilniaus laikas (žiema UTC+2) prieš dayOffset dienų
-  const d = new Date();
-  const base = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dayOffset, hh - 2, mm);
+  const [y, m, dd] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Vilnius', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
+  const base = Date.UTC(y, m - 1, dd - dayOffset, hh - 2, mm);
   return iso(base);
 };
 
@@ -18,6 +18,16 @@ const ADMIN = 'aaaaaaaa-0000-4000-8000-000000000001';
 const JONAS = 'aaaaaaaa-0000-4000-8000-000000000002';
 const ONA = 'aaaaaaaa-0000-4000-8000-000000000003';
 const PETRAS = 'aaaaaaaa-0000-4000-8000-000000000004';
+const TOMAS = 'aaaaaaaa-0000-4000-8000-000000000005';
+const TEAM = [
+  ['Mantas Jankauskas', 'Elektrikas'], ['Lukas Stankevičius', 'Suvirintojas'], ['Eglė Vasiliauskienė', 'Dažytoja'],
+  ['Darius Žukauskas', 'Betonuotojas'], ['Andrius Paulauskas', 'Montuotojas'], ['Tadas Urbonas', 'Krano operatorius'],
+  ['Vytautas Kavaliauskas', 'Stalius'], ['Paulius Butkus', 'Pagalbinis darbininkas'],
+].map(([full_name, job_title], i) => ({ id: `aaaaaaaa-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`, full_name, job_title }));
+const TZ = 'Europe/Vilnius';
+const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d));
+const addDays = (k, n) => { const t = new Date(`${k}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const isoDow = (k) => ((new Date(`${k}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
 export const TOKENS = {
   ozo: 'b7e1c0de9a4f4c2e8d1f6a3b5c7e9f01b7e1c0de9a4f4c2e8d1f6a3b5c7e9f01',
   kaunas: 'c0ffee11223344556677889900aabbccddeeff00112233445566778899aabbcc',
@@ -29,12 +39,16 @@ const db = {
     { id: JONAS, email: 'jonas@workforce.lt', password: 'Darbas123' },
     { id: ONA, email: 'ona@workforce.lt', password: 'Darbas123' },
     { id: PETRAS, email: 'petras@workforce.lt', password: 'Darbas123' },
+    { id: TOMAS, email: 'tomas@workforce.lt', password: 'Vadovas123' },
+    ...TEAM.map((t, i) => ({ id: t.id, email: `darbuotojas${i + 1}@workforce.lt`, password: 'Darbas123' })),
   ],
   profiles: [
     { id: ADMIN, email: 'admin@workforce.lt', full_name: 'Rasa Vadovė', phone: '+37060000001', job_title: 'Projekto vadovė', role: 'admin', status: 'approved', created_at: vilnius(90, 9, 0) },
     { id: JONAS, email: 'jonas@workforce.lt', full_name: 'Jonas Petrauskas', phone: '+37061234567', job_title: 'Montuotojas', role: 'employee', status: 'approved', created_at: vilnius(60, 9, 0) },
     { id: ONA, email: 'ona@workforce.lt', full_name: 'Ona Kazlauskienė', phone: '+37067654321', job_title: null, role: 'employee', status: 'pending', created_at: vilnius(1, 18, 20) },
     { id: PETRAS, email: 'petras@workforce.lt', full_name: '<img src=x onerror="window.__xss=1">Petras', phone: null, job_title: null, role: 'employee', status: 'pending', created_at: vilnius(0, 8, 2) },
+    { id: TOMAS, email: 'tomas@workforce.lt', full_name: 'Tomas Rimkus', phone: '+37060000005', job_title: 'Projekto vadovas', role: 'manager', status: 'approved', created_at: vilnius(85, 9, 0) },
+    ...TEAM.map((t, i) => ({ id: t.id, email: `darbuotojas${i + 1}@workforce.lt`, full_name: t.full_name, phone: null, job_title: t.job_title, role: 'employee', status: 'approved', created_at: vilnius(70, 9, 0) })),
   ],
   workplaces: [
     { id: randomUUID(), name: 'Statybvietė, Ozo g. 25', address: 'Ozo g. 25, Vilnius', qr_token: TOKENS.ozo, short_code: 'K7PMQ2XD', latitude: null, longitude: null, radius_m: null, active: true, created_at: vilnius(80, 9, 0) },
@@ -57,16 +71,32 @@ const objects = new Map();
 const OZO = db.workplaces[0].id;
 const KAUNAS = db.workplaces[1].id;
 
-// Jono istorija: pastarosios darbo dienos
-for (let d = 1; d <= 26; d++) {
-  const wd = new Date(Date.now() - d * 864e5).getUTCDay();
-  if (wd === 0 || wd === 6) continue;
+// Istorija: pastarųjų 40 dienų darbo dienos. Šios savaitės dalis įrašų dar laukia patvirtinimo.
+const att = (user_id, workplace_id, kind, created_at, extra = {}) => db.attendance.push({
+  id: randomUUID(), user_id, workplace_id, kind, created_at, source: 'qr', edited_at: null,
+  approval_status: 'approved', rejection_reason: null, ...extra,
+});
+const todayKey = dayKey(Date.now());
+const thisMonday = addDays(todayKey, 1 - isoDow(todayKey));
+for (let d = 1; d <= 40; d++) {
+  const k = addDays(todayKey, -d);
+  if (isoDow(k) > 5) continue;
   const wp = d % 5 === 0 ? KAUNAS : OZO;
   const inM = 45 + (d * 7) % 20, outM = (d * 11) % 50;
-  db.attendance.push({ id: randomUUID(), user_id: JONAS, workplace_id: wp, kind: 'check_in', created_at: vilnius(d, 7, inM), source: 'qr', edited_at: null });
-  if (d !== 9) db.attendance.push({ id: randomUUID(), user_id: JONAS, workplace_id: wp, kind: 'check_out', created_at: vilnius(d, 16, outM), source: d === 4 ? 'admin' : 'qr', edited_at: d === 4 ? vilnius(3, 9, 0) : null });
+  const fresh = k >= thisMonday;
+  att(JONAS, wp, 'check_in', vilnius(d, 7, inM));
+  if (d !== 9) att(JONAS, wp, 'check_out', vilnius(d, 16, outM), { source: d === 4 ? 'admin' : 'qr', edited_at: d === 4 ? vilnius(3, 9, 0) : null, approval_status: fresh && d === 1 ? 'pending' : 'approved' });
+  TEAM.forEach((t, i) => {
+    if ((d + i) % 11 === 0) return; // laisva diena
+    const w = (i + d) % 3 === 0 ? KAUNAS : OZO;
+    const pend = fresh && d <= 1 + (i % 2);
+    att(t.id, w, 'check_in', vilnius(d, 7, (i * 9 + d * 5) % 50), { approval_status: pend ? 'pending' : 'approved' });
+    att(t.id, w, 'check_out', vilnius(d, 16 + (i % 3), (i * 13 + d * 7) % 59), { approval_status: pend ? 'pending' : 'approved' });
+  });
 }
-db.attendance.push({ id: randomUUID(), user_id: ADMIN, workplace_id: OZO, kind: 'check_in', created_at: vilnius(0, 7, 31), source: 'qr', edited_at: null });
+// Šiandien: dalis komandos jau darbe, atvykimai laukia vadovo patvirtinimo
+TEAM.slice(0, 5).forEach((t, i) => att(t.id, i % 2 ? KAUNAS : OZO, 'check_in', iso(Date.now() - (50 + i * 11) * 60000), { approval_status: 'pending' }));
+att(ADMIN, OZO, 'check_in', vilnius(0, 7, 31));
 db.documents.push(
   { id: randomUUID(), user_id: JONAS, doc_type_id: 1, file_path: `${JONAS}/id.pdf`, file_name: 'asmens-kortele.pdf', mime_type: 'application/pdf', size_bytes: 482113, status: 'approved', rejection_reason: null, created_at: vilnius(50, 10, 0) },
   { id: randomUUID(), user_id: JONAS, doc_type_id: 3, file_path: `${JONAS}/sveikata.jpg`, file_name: 'sveikatos-pazyma.jpg', mime_type: 'image/jpeg', size_bytes: 1204331, status: 'rejected', rejection_reason: 'Neryški nuotrauka', created_at: vilnius(5, 12, 0) },
@@ -124,6 +154,8 @@ function visible(table, uid) {
   if (!rows) return null;
   if (admin) return rows;
   if (table === 'workplaces') return [];
+  const manager = me?.role === 'manager' && me?.status === 'approved';
+  if (manager && ['profiles', 'attendance'].includes(table)) return rows;
   if (table === 'profiles') return rows.filter((r) => r.id === uid);
   if (['attendance', 'documents', 'notifications', 'push_subscriptions'].includes(table)) return rows.filter((r) => r.user_id === uid);
   return rows;
@@ -176,16 +208,15 @@ const RPC = {
       const dist = Math.hypot((a.p_lat - wp.latitude) * 111000, (a.p_lng - wp.longitude) * 64000);
       if (dist > wp.radius_m) return { ok: false, error: 'outside_area', workplace: wp.name, distance_m: Math.round(dist) };
     }
-    const mine = db.attendance.filter((x) => x.user_id === uid).sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
-    const last = mine[0];
-    const sameDay = last && new Date(last.created_at).toDateString() === now().toDateString();
-    if (sameDay && last.workplace_id === wp.id && Date.now() - new Date(last.created_at) < 120000) {
-      return { ok: true, duplicate: true, id: last.id, kind: last.kind, created_at: last.created_at, workplace: wp.name };
+    const mine = db.attendance.filter((x) => x.user_id === uid && x.approval_status !== 'rejected').sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
+    const last = mine[0] && Date.now() - new Date(mine[0].created_at) < 16 * 3600e3 ? mine[0] : null;
+    if (last && last.workplace_id === wp.id && Date.now() - new Date(last.created_at) < 120000) {
+      return { ok: true, duplicate: true, id: last.id, kind: last.kind, created_at: last.created_at, workplace: wp.name, approval_status: last.approval_status };
     }
-    const kind = sameDay && last.kind === 'check_in' ? 'check_out' : 'check_in';
-    const rec = { id: randomUUID(), user_id: uid, workplace_id: wp.id, kind, created_at: iso(now()), source: wp.qr_token === code ? 'qr' : 'code', edited_at: null };
+    const kind = last && last.kind === 'check_in' ? 'check_out' : 'check_in';
+    const rec = { id: randomUUID(), user_id: uid, workplace_id: wp.id, kind, created_at: iso(now()), source: wp.qr_token === code ? 'qr' : 'code', edited_at: null, approval_status: 'pending', rejection_reason: null };
     db.attendance.push(rec);
-    return { ok: true, duplicate: false, id: rec.id, kind, created_at: rec.created_at, workplace: wp.name,
+    return { ok: true, duplicate: false, id: rec.id, kind, created_at: rec.created_at, workplace: wp.name, approval_status: 'pending',
       worked_minutes: kind === 'check_out' ? Math.floor((Date.now() - new Date(last.created_at)) / 60000) : null };
   },
   admin_dashboard() {
@@ -196,10 +227,81 @@ const RPC = {
     return {
       pending_accounts: db.profiles.filter((p) => p.status === 'pending').length,
       pending_documents: db.documents.filter((d) => d.status === 'pending').length,
-      employees: db.profiles.filter((p) => p.status === 'approved').length,
+      employees: db.profiles.filter((p) => p.status === 'approved' && p.role !== 'admin').length,
+      pending_attendance: db.attendance.filter((a) => a.approval_status === 'pending').length,
       checkins_today: new Set(todays.filter((a) => a.kind === 'check_in').map((a) => a.user_id)).size,
       on_site: [...lastBy.values()].filter((k) => k === 'check_in').length,
     };
+  },
+  work_shifts(uid, a) {
+    const rows = (visible('attendance', uid) || [])
+      .filter((x) => x.approval_status !== 'rejected' && (!a.p_user || x.user_id === a.p_user))
+      .sort((x, y) => (x.user_id === y.user_id ? (x.created_at < y.created_at ? -1 : 1) : (x.user_id < y.user_id ? -1 : 1)));
+    const out = [];
+    rows.forEach((e, i) => {
+      if (e.kind !== 'check_in') return;
+      const wd = dayKey(e.created_at);
+      if (wd < a.p_from || wd > a.p_to) return;
+      const n = rows[i + 1] && rows[i + 1].user_id === e.user_id ? rows[i + 1] : null;
+      const closed = n && n.kind === 'check_out' && new Date(n.created_at) - new Date(e.created_at) <= 24 * 3600e3;
+      const age = Date.now() - new Date(e.created_at);
+      out.push({
+        user_id: e.user_id, work_date: wd, check_in_id: e.id, check_in_at: e.created_at, check_in_status: e.approval_status,
+        check_out_id: closed ? n.id : null, check_out_at: closed ? n.created_at : null, check_out_status: closed ? n.approval_status : null,
+        workplace_id: e.workplace_id, minutes: closed ? Math.floor((new Date(n.created_at) - new Date(e.created_at)) / 60000) : null,
+        status: !closed ? (age < 16 * 3600e3 ? 'open' : 'unclosed') : e.approval_status === 'approved' && n.approval_status === 'approved' ? 'approved' : 'pending',
+      });
+    });
+    return out;
+  },
+  week_timesheet(uid, a) {
+    const start = a.p_week_start;
+    const list = RPC.work_shifts(uid, { p_from: start, p_to: addDays(start, 6) });
+    const per = new Map();
+    for (const s of list) {
+      const key = `${s.user_id}|${s.work_date}`;
+      if (!per.has(key)) per.set(key, { user_id: s.user_id, d: s.work_date, approved: 0, pending: 0, open: false, unclosed: false, ins: [], outs: [] });
+      const x = per.get(key);
+      if (s.status === 'approved') x.approved += s.minutes;
+      if (s.status === 'pending') x.pending += s.minutes;
+      if (s.status === 'open') x.open = true;
+      if (s.status === 'unclosed') x.unclosed = true;
+      x.ins.push(s.check_in_at); if (s.check_out_at) x.outs.push(s.check_out_at);
+    }
+    const hm = (t) => new Intl.DateTimeFormat('lt-LT', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(t));
+    const emps = db.profiles.filter((p) => p.status === 'approved' && (p.role !== 'admin' || [...per.values()].some((x) => x.user_id === p.id)))
+      .sort((x, y) => (x.full_name || x.email).localeCompare(y.full_name || y.email, 'lt'))
+      .map((p) => {
+        const days = {};
+        let approved = 0, pending = 0;
+        for (const x of per.values()) {
+          if (x.user_id !== p.id) continue;
+          days[x.d] = { approved: x.approved, pending: x.pending, open: x.open, unclosed: x.unclosed, first_in: hm(x.ins.sort()[0]), last_out: x.outs.length ? hm(x.outs.sort().at(-1)) : null };
+          approved += x.approved; pending += x.pending;
+        }
+        return { user_id: p.id, full_name: p.full_name, email: p.email, job_title: p.job_title, role: p.role, days, approved, pending };
+      });
+    return {
+      week_start: start,
+      pending_records: db.attendance.filter((x) => x.approval_status === 'pending' && dayKey(x.created_at) >= start && dayKey(x.created_at) <= addDays(start, 6)).length,
+      employees: emps,
+    };
+  },
+  approve_attendance(uid, a) {
+    const me = db.profiles.find((p) => p.id === uid);
+    let n = 0;
+    db.attendance.forEach((x) => {
+      if (a.p_ids.includes(x.id) && x.approval_status === 'pending' && (x.user_id !== uid || me.role === 'admin')) {
+        x.approval_status = 'approved'; x.approved_by = uid; x.approved_at = iso(now()); n++;
+      }
+    });
+    return n;
+  },
+  reject_attendance(uid, a) {
+    const x = db.attendance.find((r) => r.id === a.p_id);
+    x.approval_status = 'rejected'; x.rejection_reason = a.p_reason;
+    notify(x.user_id, 'attendance_rejected', 'Lankomumo įrašas atmestas', a.p_reason, '/istorija');
+    return null;
   },
   save_push_subscription(uid, a) {
     db.push_subscriptions = db.push_subscriptions.filter((s) => s.endpoint !== a.p_endpoint);
@@ -309,7 +411,8 @@ createServer(async (req, res) => {
     if (req.method === 'POST') {
       const b = json();
       const list = Array.isArray(b) ? b : [b];
-      const made = list.map((r) => ({ id: randomUUID(), created_at: iso(now()), status: name === 'documents' ? 'pending' : undefined, active: name === 'workplaces' ? true : undefined, ...r }));
+      const made = list.map((r) => ({ id: randomUUID(), created_at: iso(now()), status: name === 'documents' ? 'pending' : undefined, active: name === 'workplaces' ? true : undefined,
+        ...(name === 'attendance' ? { approval_status: r.source === 'admin' ? 'approved' : 'pending', rejection_reason: null, edited_at: null } : {}), ...r }));
       if (name === 'workplaces') made.forEach((w) => { w.qr_token = randomUUID().replace(/-/g, '').repeat(2); w.short_code = 'ABCD2345'; });
       db[name].push(...made);
       return send(res, 201, made);

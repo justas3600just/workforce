@@ -1,16 +1,20 @@
 import { db } from '../api.js';
 import {
   html, render, icon, raw, sheet, toast, confirmSheet, friendlyError, time, date, dateTime, dayLabel, initials,
-  localDayKey, vilniusMidnight, vilniusLocalToISO, duration, monthLabel, esc,
+  localDayKey, vilniusMidnight, vilniusLocalToISO, duration, monthLabel, esc, hhmm,
 } from '../ui.js';
-import { docTypes, docSummary } from '../store.js';
+import { docTypes, docSummary, workplaceNames } from '../store.js';
 import { openPrivateFile } from './documents.js';
 import { monthRange, groupByDay } from './history.js';
 import { qrToSVG } from '../qr-encode.js';
 
 const ACCOUNT = { pending: ['Laukia', 'wait'], approved: ['Aktyvi', 'ok'], rejected: ['Atmesta', 'bad'], disabled: ['Išjungta', 'missing'] };
 const DOC = { pending: ['Laukia', 'wait'], approved: ['Patvirtinta', 'ok'], rejected: ['Atmesta', 'bad'], missing: ['Trūksta', 'missing'] };
-const SOURCE = { qr: 'QR', code: 'Kodas', admin: 'Administratorius' };
+const SOURCE = { qr: 'QR', code: 'Kodas', admin: 'Vadovas' };
+const APPROVAL = { pending: ['Laukia', 'wait'], approved: ['Patvirtinta', 'ok'], rejected: ['Atmesta', 'bad'] };
+const ROLES = [['employee', 'Darbuotojas'], ['manager', 'Projekto vadovas'], ['admin', 'Administratorius']];
+const ROLE_LABEL = Object.fromEntries(ROLES);
+const approvalChip = (st) => (APPROVAL[st] ? html`<span class="chip tiny ${APPROVAL[st][1]}">${APPROVAL[st][0]}</span>` : '');
 const fmtCode = (c) => `${c.slice(0, 4)}-${c.slice(4)}`;
 const loading = (el) => render(el, html`<div class="empty"><div class="spinner dark"></div></div>`);
 const today = () => localDayKey(new Date());
@@ -29,15 +33,21 @@ async function act(fn, ok) {
 export async function dashboard({ main }) {
   const [d, recent] = await Promise.all([
     db.rpc('admin_dashboard'),
-    db.select('attendance', `select=id,kind,created_at,profiles(full_name),workplaces(name)&created_at=gte.${encodeURIComponent(vilniusMidnight(today()))}&order=created_at.desc&limit=20`),
+    db.select('attendance', `select=id,kind,created_at,approval_status,profiles(full_name),workplaces(name)&created_at=gte.${encodeURIComponent(vilniusMidnight(today()))}&order=created_at.desc&limit=20`),
   ]);
   render(main, html`
     <div class="stats">
       <a class="stat lead" href="/admin/lankomumas" data-link><b class="num">${d.on_site}</b><span>Šiuo metu darbe<br>Iš ${d.employees} aktyvių darbuotojų</span></a>
+      <a class="stat ${d.pending_attendance ? 'attn' : ''}" href="/admin/tvirtinti" data-link><b class="num">${d.pending_attendance ?? 0}</b><span>Atvykimai / išvykimai laukia patvirtinimo</span></a>
       <a class="stat" href="/admin/lankomumas" data-link><b class="num">${d.checkins_today}</b><span>Atvyko šiandien</span></a>
       <a class="stat" href="/admin/darbuotojai" data-link><b class="num">${d.employees}</b><span>Aktyvūs darbuotojai</span></a>
       <a class="stat ${d.pending_accounts ? 'attn' : ''}" href="/admin/darbuotojai" data-link><b class="num">${d.pending_accounts}</b><span>Paskyros laukia patvirtinimo</span></a>
       <a class="stat ${d.pending_documents ? 'attn' : ''}" href="/admin/dokumentai" data-link><b class="num">${d.pending_documents}</b><span>Dokumentai peržiūrai</span></a>
+    </div>
+    <div class="quick-links">
+      <a class="quick" href="/admin/savaite" data-link>${icon('calendar')}<span>Savaitės žiniaraštis</span></a>
+      <a class="quick" href="/admin/lankomumas" data-link>${icon('history')}<span>Dienos lankomumas</span></a>
+      <a class="quick" href="/admin/objektai" data-link>${icon('qr')}<span>Objektai ir QR</span></a>
     </div>
     <h2 class="section-title">Šiandienos registracijos</h2>
     ${recent.length ? html`<div class="list">${recent.map((r) => html`
@@ -45,7 +55,7 @@ export async function dashboard({ main }) {
         <span class="lead ${r.kind === 'check_in' ? 'in' : 'out'}">${icon(r.kind === 'check_in' ? 'check' : 'logout')}</span>
         <div class="grow"><div class="primary-text">${r.profiles?.full_name || '—'}</div>
           <div class="secondary-text">${r.kind === 'check_in' ? 'Atvyko' : 'Išvyko'}: ${r.workplaces?.name || ''}</div></div>
-        <div class="trail"><div class="time">${time(r.created_at)}</div></div>
+        <div class="trail"><div class="time">${time(r.created_at)}</div>${approvalChip(r.approval_status)}</div>
       </div>`)}</div>` : html`<div class="empty">${icon('history')}<strong>Šiandien registracijų dar nėra</strong></div>`}`);
 }
 
@@ -73,7 +83,7 @@ export async function people({ main, query, profile: me }) {
       ${list.length ? html`<div class="list">${list.map((r) => html`
         <button class="row" type="button" data-id="${r.id}">
           <span class="lead">${initials(r.full_name || r.email)}</span>
-          <div class="grow"><div class="primary-text">${r.full_name || '(be vardo)'}${r.role === 'admin' ? ' (admin.)' : ''}</div>
+          <div class="grow"><div class="primary-text">${r.full_name || '(be vardo)'}${r.role !== 'employee' ? html` <span class="role-tag ${r.role}">${r.role === 'admin' ? 'Admin' : 'Vadovas'}</span>` : ''}</div>
             <div class="secondary-text">${r.email}${tab === 'pending' ? `, ${date(r.created_at)}` : ''}</div></div>
           ${tab === 'other' ? html`<span class="chip ${ACCOUNT[r.status][1]}">${ACCOUNT[r.status][0]}</span>` : icon('chev', 'chev')}
         </button>
@@ -107,7 +117,12 @@ export async function people({ main, query, profile: me }) {
         <dt>Telefonas</dt><dd>${p.phone ? html`<a href="tel:${p.phone}">${p.phone}</a>` : '—'}</dd>
         <dt>Užsiregistravo</dt><dd>${date(p.created_at)}</dd>
         <dt>Būsena</dt><dd><span class="chip ${ACCOUNT[p.status][1]}">${ACCOUNT[p.status][0]}</span></dd>
+        <dt>Rolė</dt><dd>${ROLE_LABEL[p.role] || p.role}</dd>
       </dl>
+      ${p.status === 'approved' && !self ? html`
+      <div class="field sheet-block"><span class="label">Rolė programėlėje</span>
+        <div class="segmented role-seg" role="group">${ROLES.map(([v, l]) => html`<button type="button" data-role="${v}" aria-pressed="${p.role === v}">${l}</button>`)}</div>
+        <p class="subtle small">Projekto vadovas tvirtina atvykimus ir išvykimus, mato savaitės žiniaraštį. Administratorius valdo viską.</p></div>` : ''}
       <form class="stack sheet-block" data-job>
         <div class="field"><label for="job">Pareigos</label>
           <div class="btn-row"><input class="input" id="job" name="job" value="${p.job_title || ''}" maxlength="80" placeholder="pvz. Montuotojas">
@@ -122,7 +137,6 @@ export async function people({ main, query, profile: me }) {
         ${p.status !== 'approved' ? html`<button class="btn go block" type="button" data-status="approved">${icon('check')}Patvirtinti paskyrą</button>` : ''}
         ${p.status === 'approved' && !self ? html`<button class="btn secondary block" type="button" data-status="disabled">Išjungti paskyrą</button>` : ''}
         ${p.status === 'pending' ? html`<button class="btn secondary block" type="button" data-status="rejected">Atmesti registraciją</button>` : ''}
-        ${p.status === 'approved' && !self ? html`<button class="btn ghost block" type="button" data-role="${p.role === 'admin' ? 'employee' : 'admin'}">${p.role === 'admin' ? 'Atimti administratoriaus teises' : 'Suteikti administratoriaus teises'}</button>` : ''}
         <button class="btn ghost block" type="button" data-close>Uždaryti</button>
       </div>`, {
       label: p.full_name,
@@ -136,12 +150,16 @@ export async function people({ main, query, profile: me }) {
           close();
           if (await act(() => db.update('profiles', `id=eq.${p.id}`, { status: b.dataset.status }), 'Būsena pakeista.')) load();
         }));
-        box.querySelector('[data-role]')?.addEventListener('click', async (e) => {
-          const role = e.currentTarget.dataset.role;
+        box.querySelectorAll('[data-role]').forEach((b) => b.addEventListener('click', async () => {
+          const role = b.dataset.role;
+          if (role === p.role) return;
           close();
-          if (!(await confirmSheet({ title: role === 'admin' ? 'Suteikti administratoriaus teises?' : 'Atimti administratoriaus teises?', body: role === 'admin' ? 'Administratorius mato visų darbuotojų duomenis ir dokumentus.' : '', confirm: 'Patvirtinti' }))) return;
-          if (await act(() => db.update('profiles', `id=eq.${p.id}`, { role }), 'Teisės pakeistos.')) load();
-        });
+          const body = role === 'admin' ? 'Administratorius mato ir keičia visus duomenis, dokumentus ir objektus.'
+            : role === 'manager' ? 'Projekto vadovas tvirtins darbuotojų atvykimus ir išvykimus bei matys savaitės žiniaraštį.'
+              : 'Asmuo turės tik darbuotojo teises.';
+          if (!(await confirmSheet({ title: `Skirti rolę „${ROLE_LABEL[role]}“?`, body: `${p.full_name || p.email}. ${body}`, confirm: 'Patvirtinti' }))) return;
+          if (await act(() => db.update('profiles', `id=eq.${p.id}`, { role }), `Rolė pakeista: ${ROLE_LABEL[role]}.`)) load();
+        }));
       },
     });
   }
@@ -212,15 +230,19 @@ function rejectSheet(id, after) {
 // =====================================================================
 // Lankomumas
 // =====================================================================
-export async function attendance({ main, query }) {
+export async function attendance({ main, query, isAdmin }) {
   let day = /^\d{4}-\d{2}-\d{2}$/.test(query.get('d') || '') ? query.get('d') : today();
   const shift = (k, n) => { const t = new Date(`${k}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   let rows = [];
 
   async function load() {
     loading(main);
-    rows = await db.select('attendance', `select=*,profiles(full_name),workplaces(name)&created_at=gte.${encodeURIComponent(vilniusMidnight(day))}&created_at=lt.${encodeURIComponent(vilniusMidnight(shift(day, 1)))}&order=created_at.desc`);
-    const peopleIn = new Set(rows.filter((r) => r.kind === 'check_in').map((r) => r.user_id));
+    const [data, names] = await Promise.all([
+      db.select('attendance', `select=*,profiles(full_name)&created_at=gte.${encodeURIComponent(vilniusMidnight(day))}&created_at=lt.${encodeURIComponent(vilniusMidnight(shift(day, 1)))}&order=created_at.desc`),
+      workplaceNames(),
+    ]);
+    rows = data.map((r) => ({ ...r, workplaces: { name: names[r.workplace_id] || '' } }));
+    const peopleIn = new Set(rows.filter((r) => r.kind === 'check_in' && r.approval_status !== 'rejected').map((r) => r.user_id));
     render(main, html`
       <div class="month-switch">
         <button class="icon-btn" type="button" data-shift="-1" aria-label="Ankstesnė diena">${icon('left')}</button>
@@ -236,8 +258,9 @@ export async function attendance({ main, query }) {
         <button class="row" type="button" data-id="${r.id}">
           <span class="lead ${r.kind === 'check_in' ? 'in' : 'out'}">${icon(r.kind === 'check_in' ? 'check' : 'logout')}</span>
           <div class="grow"><div class="primary-text">${r.profiles?.full_name || '—'}</div>
-            <div class="secondary-text">${r.kind === 'check_in' ? 'Atvyko' : 'Išvyko'}: ${r.workplaces?.name || ''}. ${SOURCE[r.source] || r.source}${r.edited_at ? ', pakoreguota' : ''}</div></div>
-          <div class="trail"><div class="time">${time(r.created_at)}</div></div>
+            <div class="secondary-text">${r.kind === 'check_in' ? 'Atvyko' : 'Išvyko'}: ${r.workplaces?.name || ''}. ${SOURCE[r.source] || r.source}${r.edited_at ? ', pakoreguota' : ''}</div>
+            ${r.rejection_reason ? html`<div class="secondary-text wrap">Atmesta: ${r.rejection_reason}</div>` : ''}</div>
+          <div class="trail"><div class="time">${time(r.created_at)}</div>${approvalChip(r.approval_status)}</div>
         </button>`)}</div>` : html`<div class="empty">${icon('history')}<strong>Šią dieną registracijų nėra</strong></div>`}`);
     main.querySelectorAll('[data-shift]').forEach((b) => b.addEventListener('click', () => go(shift(day, Number(b.dataset.shift)))));
     main.querySelector('[data-date]').addEventListener('change', (e) => e.target.value && go(e.target.value));
@@ -257,9 +280,9 @@ export async function attendance({ main, query }) {
           <div class="field"><label for="ed">Data</label><input class="input" id="ed" type="date" name="d" value="${localDayKey(r.created_at)}" max="${today()}"></div>
           <div class="field"><label for="et">Laikas</label><input class="input num" id="et" type="time" name="t" value="${time(r.created_at)}"></div>
         </div>
-        <p class="subtle small">${r.workplaces?.name}. Šaltinis: ${SOURCE[r.source]}. Darbuotojas gaus pranešimą apie pakeitimą.</p>
+        <p class="subtle small">${r.workplaces?.name}. Šaltinis: ${SOURCE[r.source]}. Būsena: ${APPROVAL[r.approval_status]?.[0] || '—'}. Išsaugojus įrašas bus patvirtintas, darbuotojas gaus pranešimą.</p>
         <button class="btn primary block" type="submit">Išsaugoti pakeitimą</button>
-        <button class="btn secondary block" type="button" data-del>${icon('trash')}Pašalinti įrašą</button>
+        ${isAdmin ? html`<button class="btn secondary block" type="button" data-del>${icon('trash')}Pašalinti įrašą</button>` : ''}
         <button class="btn ghost block" type="button" data-close>Atšaukti</button>
       </form>`, {
       label: 'Redaguoti įrašą',
@@ -274,9 +297,11 @@ export async function attendance({ main, query }) {
           const iso = vilniusLocalToISO(e.target.d.value, e.target.t.value);
           if (new Date(iso) > new Date()) { toast('Laikas negali būti ateityje.', { tone: 'bad' }); return; }
           close();
-          if (await act(() => db.update('attendance', `id=eq.${r.id}`, { kind, created_at: iso }), 'Įrašas pakoreguotas.')) load();
+          const patch = { kind, created_at: iso };
+          if (r.approval_status !== 'approved') patch.approval_status = 'approved';
+          if (await act(() => db.update('attendance', `id=eq.${r.id}`, patch), 'Įrašas pakoreguotas ir patvirtintas.')) load();
         });
-        box.querySelector('[data-del]').addEventListener('click', async () => {
+        box.querySelector('[data-del]')?.addEventListener('click', async () => {
           close();
           if (!(await confirmSheet({ title: 'Pašalinti įrašą?', body: `${r.profiles?.full_name}, ${dateTime(r.created_at)}`, confirm: 'Pašalinti', tone: 'danger' }))) return;
           if (await act(() => db.remove('attendance', `id=eq.${r.id}`), 'Įrašas pašalintas.')) load();
@@ -288,7 +313,7 @@ export async function attendance({ main, query }) {
   async function addSheet() {
     const [ppl, wps] = await Promise.all([
       db.select('profiles', 'select=id,full_name,email&status=eq.approved&order=full_name.asc'),
-      db.select('workplaces', 'select=id,name&active=eq.true&order=name.asc'),
+      db.select('workplace_names', 'select=id,name&order=name.asc'),
     ]);
     sheet(html`<h2>Naujas įrašas</h2>
       <form class="stack" novalidate>
@@ -325,17 +350,22 @@ export async function attendance({ main, query }) {
   async function exportCsv() {
     const ym = day.slice(0, 7);
     const { from, to } = monthRange(ym);
-    const data = await db.select('attendance', `select=user_id,kind,created_at,workplace_id,source,profiles(full_name,email),workplaces(name)&created_at=gte.${encodeURIComponent(from)}&created_at=lt.${encodeURIComponent(to)}&order=created_at.asc&limit=20000`);
+    const [raw0, names] = await Promise.all([
+      db.select('attendance', `select=user_id,kind,created_at,workplace_id,source,approval_status,profiles(full_name,email)&approval_status=neq.rejected&created_at=gte.${encodeURIComponent(from)}&created_at=lt.${encodeURIComponent(to)}&order=created_at.asc&limit=20000`),
+      workplaceNames(),
+    ]);
+    const data = raw0.map((r) => ({ ...r, workplaces: { name: names[r.workplace_id] || '' } }));
     const byUser = new Map();
     data.forEach((r) => { if (!byUser.has(r.user_id)) byUser.set(r.user_id, []); byUser.get(r.user_id).push(r); });
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Darbuotojas', 'El. paštas', 'Data', 'Atvyko', 'Išvyko', 'Objektas', 'Valandos'].map(q).join(';')];
+    const lines = [['Darbuotojas', 'El. paštas', 'Data', 'Atvyko', 'Išvyko', 'Objektas', 'Trukmė (val:min)', 'Valandos', 'Būsena'].map(q).join(';')];
     for (const evs of byUser.values()) {
       for (const d of groupByDay(evs).reverse()) {
         for (const p of d.pairs) {
           const any = p.in || p.out;
           lines.push([any.profiles?.full_name, any.profiles?.email, d.key, p.in ? time(p.in.created_at) : '', p.out ? time(p.out.created_at) : '',
-            any.workplaces?.name, p.out && p.in ? (p.minutes / 60).toFixed(2).replace('.', ',') : ''].map(q).join(';'));
+            any.workplaces?.name, p.out && p.in ? hhmm(p.minutes) : '', p.out && p.in ? (p.minutes / 60).toFixed(2).replace('.', ',') : '',
+            [p.in, p.out].some((x) => x && x.approval_status === 'pending') ? 'Laukia' : 'Patvirtinta'].map(q).join(';'));
         }
       }
     }

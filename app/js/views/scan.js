@@ -279,6 +279,8 @@ export async function scan({ main, root, profile, query, navigate }) {
       <div class="date">${dayLabel(r.created_at)}</div>
       ${r.duplicate ? html`<div class="worked">Šis nuskaitymas jau įrašytas prieš kelias minutes — pakartotinai neregistruojama.</div>` : ''}
       ${!isIn && r.worked_minutes != null && !r.duplicate ? html`<div class="worked">Išdirbta šioje pamainoje<b class="num">${duration(r.worked_minutes)}</b></div>` : ''}
+      ${r.approval_status === 'pending' ? html`<div class="pending-note">${icon('clock')}<span>Išsiųsta projekto vadovui patvirtinti. Gausite pranešimą, jei įrašas bus atmestas.</span></div>` : ''}
+      ${r.approval_status === 'approved' && !r.duplicate ? html`<div class="pending-note ok">${icon('check')}<span>Patvirtinta</span></div>` : ''}
       <div class="actions">
         <button class="btn primary block" type="button" data-home>Gerai</button>
         <button class="btn ghost block" type="button" data-history>Darbo istorija</button>

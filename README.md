@@ -10,7 +10,8 @@ Mobile-first installable PWA for employee attendance (QR check-in/out), work his
 |---|---|
 | PWA | `manifest.webmanifest` (standalone, portrait, theme colours, 3 shortcuts, screenshots), icons 16–512 px + maskable + Apple touch + notification badge, 18 iOS splash screens, service worker |
 | Employee app | Bottom nav: Pagrindinis, QR registracija, Darbo istorija, Dokumentai, Profilis. Notifications inbox |
-| Admin app | Separate nav: Apžvalga, Darbuotojai (approve/reject/disable/roles), Dokumentai (approve/reject with reason), Lankomumas (day view, corrections, manual entries, monthly CSV), Objektai (workplaces, QR posters, QR rotation, optional GPS geofence) |
+| Project manager | Role `manager`: real-time approval queue for every check-in/check-out (approve, approve all, reject with reason, correct time), weekly timesheet (employees × Mon–Fri, exact h:min, totals, CSV, print), Friday 17:00 weekly summary push |
+| Admin app | Separate nav: Apžvalga, Tvirtinti, Savaitė, Darbuotojai (approve/reject/disable/roles), Dokumentai (approve/reject with reason), Lankomumas (day view, corrections, manual entries, monthly CSV), Objektai (workplaces, QR posters, QR rotation, optional GPS geofence) |
 | QR scanning | Camera requested only inside QR registracija, after an explanation screen. `BarcodeDetector` (Android/macOS Chrome) → `jsQR` fallback (iPhone Safari) → manual 8-character code. Handles denied permission (per-platform instructions), no camera, busy camera, unsupported browser, foreign QR codes. Torch toggle where supported. Workplace QR codes are URLs (`/q/<token>`), so the phone's own camera app works too |
 | Push | Web Push via Supabase Edge Function `send-push` triggered by a DB webhook on `notifications`: account approved/rejected, document approved/rejected, missing documents (daily pg_cron), attendance corrected by admin; admins notified of new accounts/documents. iOS 16.4+ only when installed (explained in UI). App icon badge count |
 
@@ -43,8 +44,8 @@ vercel.json          rewrites, security + cache headers
 
 | Suite | Command | Result |
 |---|---|---|
-| Database security & logic (real Postgres 16, Supabase stubs) | `npm run test:db` | 41/41 |
-| End-to-end in Chrome (iPhone 15, Pixel 7, desktop viewports; mock Supabase) | `xvfb-run npm run test:e2e` | 55/55 |
+| Database security & logic (real Postgres 16, Supabase stubs) | `npm run test:db` | 87/87 |
+| End-to-end in Chrome (iPhone 15, Pixel 7, desktop viewports; mock Supabase) | `xvfb-run npm run test:e2e` | 77/77 |
 | Real PWA install in a clean Chrome (DevTools pipe): installable → installed → opens in standalone window → shortcut → uninstall | `xvfb-run npm run test:install` | 7/7 |
 
 Not testable in this environment: Safari on iPhone/iPad/macOS, Chrome on a physical Android device, actual push delivery, and camera-based QR *decoding* (Linux Chrome has no `BarcodeDetector`; detection is simulated, while generated QR codes are verified by decoding them with OpenCV). See the device checklist in `docs/DIEGIMAS.md` §3.

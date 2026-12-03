@@ -186,12 +186,14 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   await page.waitForSelector('.confirm');
   const conf = await page.textContent('.confirm');
   check('Po nuskaitymo rodomas atvykimo patvirtinimas', conf.includes('Atvykimas užregistruotas') && conf.includes('Statybvietė, Ozo g. 25'));
+  check('Patvirtinime parašyta, kad įrašas išsiųstas projekto vadovui', conf.includes('projekto vadovui patvirtinti'));
   check('Po nuskaitymo kamera išjungiama', await page.evaluate(() => window.__streams.every((s) => s.getTracks().every((t) => t.readyState === 'ended'))));
   await sleep(700);
   await page.screenshot({ path: join(ART, 'iphone-05-confirmation.png') });
   await page.click('[data-home]');
   await page.waitForSelector('.board .state.in');
   check('Pagrindiniame ekrane būsena „Darbe nuo …“', (await page.textContent('.board')).includes('Darbe nuo'));
+  check('Pagrindiniame ekrane: savaitės suma ir „Laukia patvirtinimo“ žyma', (await page.textContent('.board')).includes('Ši savaitė') && (await page.textContent('main')).includes('Laukia patvirtinimo'));
   await page.screenshot({ path: join(ART, 'iphone-06-home-checked-in.png') });
 
   // Pakartotinis nuskaitymas per 2 min. -> dublikatas (QR nuoroda iš telefono kameros)
@@ -218,9 +220,16 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
 
   // Istorija, dokumentai, profilis
   await page.click('.bottom-nav a[href="/istorija"]');
+  await page.waitForSelector('.week-summary');
+  const wdays = await page.$$eval('.wday-head b', (l) => l.map((x) => x.textContent));
+  check('Darbo istorija: savaitė Pirmadienis–Penktadienis', wdays.slice(0, 5).join(',') === 'Pirmadienis,Antradienis,Trečiadienis,Ketvirtadienis,Penktadienis', wdays.join(','));
+  check('Darbo istorija: kiekviena diena valandomis ir minutėmis', /\d+ val\. \d{2} min\./.test(await page.textContent('.week-list')));
+  check('Darbo istorija: savaitės suvestinė', (await page.textContent('.week-summary')).includes('Patvirtinta'));
+  await page.screenshot({ path: join(ART, 'iphone-08-history-week.png'), fullPage: true });
+  await page.click('[data-mode="month"]');
   await page.waitForSelector('.month-total');
-  check('Darbo istorija: mėnesio suma ir dienos', (await page.$$('.day')).length > 5);
-  await page.screenshot({ path: join(ART, 'iphone-08-history.png') });
+  check('Darbo istorija: mėnesio vaizdas su savaitėmis', (await page.$$('[data-week]')).length >= 1);
+  await page.screenshot({ path: join(ART, 'iphone-08b-history-month.png') });
 
   await page.click('.bottom-nav a[href="/dokumentai"]');
   await page.waitForSelector('[data-upload]');
@@ -346,8 +355,8 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   watch(page, 'admin');
   await login(page, 'admin@workforce.lt', 'Admin12345');
   check('Administratorius nukreipiamas į /admin', page.url().endsWith('/admin'));
-  const navLabels = await page.$$eval('.bottom-nav a', (as) => as.map((a) => a.textContent.trim()));
-  check('Atskira administratoriaus navigacija', navLabels.join('|') === 'Apžvalga|Darbuotojai|Dokumentai|Lankomumas|Objektai', navLabels.join(' | '));
+  const navLabels = await page.$$eval('.bottom-nav a', (as) => as.map((a) => a.lastChild.textContent.trim()));
+  check('Atskira administratoriaus navigacija', navLabels.join('|') === 'Apžvalga|Tvirtinti|Savaitė|Darbuotojai|Dokumentai', navLabels.join(' | '));
   await page.waitForSelector('.stats');
   await page.screenshot({ path: join(ART, 'admin-01-dashboard.png') });
 
@@ -370,7 +379,7 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   await page.waitForSelector('.toast');
   await page.screenshot({ path: join(ART, 'admin-03-documents.png') });
 
-  await page.click('.bottom-nav a[href="/admin/lankomumas"]');
+  await go(page, '/admin/lankomumas');
   await page.waitForSelector('.month-switch');
   await page.screenshot({ path: join(ART, 'admin-04-attendance.png') });
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-csv]')]);
@@ -378,7 +387,7 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   await dl.saveAs(csvPath);
   check('Mėnesio CSV eksportas', dl.suggestedFilename().startsWith('lankomumas-'));
 
-  await page.click('.bottom-nav a[href="/admin/objektai"]');
+  await go(page, '/admin/objektai');
   await page.waitForSelector('[data-id]');
   await page.click('[data-id]');
   await page.waitForSelector('.qr-box svg');
@@ -400,6 +409,87 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   await dctx.close();
 }
 
+// =====================================================================
+// 5. Projekto vadovas: realaus laiko tvirtinimas ir savaitės žiniaraštis
+// =====================================================================
+{
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'lt-LT', timezoneId: 'Europe/Vilnius' });
+  const page = await ctx.newPage();
+  watch(page, 'manager');
+  await login(page, 'tomas@workforce.lt', 'Vadovas123');
+  await page.waitForSelector('.approve-head');
+  check('Projekto vadovas iškart patenka į „Tvirtinti“', page.url().endsWith('/admin/tvirtinti'));
+  const navLabels = await page.$$eval('.bottom-nav a', (as) => as.map((a) => a.lastChild.textContent.trim()));
+  check('Projekto vadovo navigacija', navLabels.join('|').startsWith('Tvirtinti|Savaitė|QR|Mano laikas|Profilis'), navLabels.join(' | '));
+  const count = (await page.$$('[data-ok]')).length;
+  check(`Laukiantys atvykimai/išvykimai rodomi (${count})`, count >= 5);
+  const badge = await page.textContent('[data-nav-badge="approvals"]');
+  check('Meniu ženkliukas rodo laukiančių skaičių', Number(badge) === count, badge);
+  check('Išvykimui rodoma pamainos trukmė', /Pamaina \d{2}:\d{2}–\d{2}:\d{2}: \d+ val\. \d{2} min\./.test(await page.textContent('main')));
+  await page.screenshot({ path: join(ART, 'manager-01-approvals.png'), fullPage: true });
+
+  await page.click('[data-ok]');
+  await page.waitForFunction((n) => document.querySelectorAll('[data-ok]').length === n - 1, count);
+  check('Vienas įrašas patvirtinamas vienu paspaudimu', true);
+  await page.click('[data-no]');
+  await page.click('[data-reason="Nebuvo darbo vietoje"]');
+  await page.click('.sheet button[type=submit]');
+  await page.waitForFunction((n) => document.querySelectorAll('[data-ok]').length === n - 2, count);
+  check('Atmetimas su priežastimi', true);
+  await page.click('[data-fix]');
+  await page.fill('#ft', '07:30');
+  await page.click('.sheet button[type=submit]');
+  await page.waitForFunction((n) => document.querySelectorAll('[data-ok]').length === n - 3, count);
+  check('Laiko pataisymas ir patvirtinimas', true);
+  await page.click('[data-all]');
+  if (await page.waitForSelector('.sheet [data-ok]', { timeout: 1500 }).catch(() => null)) await page.click('.sheet [data-ok]');
+  await page.waitForSelector('text=Viskas patvirtinta');
+  check('„Patvirtinti visus“ – eilė tuščia', (await page.$$('[data-ok]')).length === 0);
+  await page.screenshot({ path: join(ART, 'manager-02-all-approved.png') });
+
+  await page.click('.bottom-nav a[href="/admin/savaite"]');
+  await page.waitForSelector('table.ts');
+  const rows = (await page.$$('table.ts tbody tr')).length;
+  check(`Savaitės žiniaraštis: visi aktyvūs darbuotojai (${rows})`, rows >= 10);
+  const head = await page.$$eval('table.ts thead th', (l) => l.map((x) => x.textContent.trim().slice(0, 2)));
+  check('Žiniaraštis: Pr–Pn ir „Iš viso“', head.slice(1, 6).join(',') === 'Pr,An,Tr,Kt,Pn' && head.at(-1).startsWith('Iš'), head.join(','));
+  check('Žiniaraštis: savaitės suvestinė', (await page.textContent('.week-summary')).includes('Iš viso valandų'));
+  await page.screenshot({ path: join(ART, 'manager-03-timesheet-phone.png') });
+  await page.click('table.ts tbody tr');
+  await page.waitForSelector('.sheet .week-days');
+  check('Darbuotojo savaitė: dienos su valandomis ir minutėmis', /val\. \d{2} min\./.test(await page.textContent('.sheet')));
+  await page.screenshot({ path: join(ART, 'manager-04-employee-week.png') });
+  await page.click('.sheet [data-close]');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-csv]')]);
+  await dl.saveAs(join(ART, 'ziniarastis.csv'));
+  check('Žiniaraščio CSV eksportas', dl.suggestedFilename().startsWith('ziniarastis-'));
+  await page.click('[data-week="-7"]');
+  await page.waitForSelector('table.ts');
+  check('Praėjusios savaitės žiniaraštis (galutinė suvestinė)', (await page.textContent('.week-summary')).includes('Savaitės suvestinė'));
+  await ctx.close();
+
+  const d = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'lt-LT', timezoneId: 'Europe/Vilnius' });
+  const dp = await d.newPage();
+  watch(dp, 'manager-desktop');
+  await login(dp, 'tomas@workforce.lt', 'Vadovas123');
+  await go(dp, '/admin/savaite?sav=' + await dp.evaluate(() => { const t = new Date(); t.setDate(t.getDate() - ((t.getDay() + 6) % 7) - 7); return t.toISOString().slice(0, 10); }));
+  await dp.waitForSelector('table.ts');
+  check('Kompiuteryje žiniaraštis telpa be slinkimo', await dp.$eval('.ts-wrap', (w) => w.scrollWidth <= w.clientWidth + 1));
+  await dp.screenshot({ path: join(ART, 'desktop-timesheet.png'), fullPage: true });
+  await d.close();
+
+  // Darbuotojas mato, kad įrašai patvirtinti / atmesti
+  const e = await browser.newContext({ ...devices['iPhone 15'], locale: 'lt-LT', timezoneId: 'Europe/Vilnius' });
+  const ep = await e.newPage();
+  watch(ep, 'employee-week');
+  await login(ep, 'darbuotojas1@workforce.lt', 'Darbas123');
+  await go(ep, '/istorija');
+  await ep.waitForSelector('.week-summary');
+  await ep.screenshot({ path: join(ART, 'iphone-13-employee-week.png'), fullPage: true });
+  check('Darbuotojo savaitė rodoma po vadovo patvirtinimo', (await ep.textContent('.week-list')).includes('Patvirtinta'));
+  await e.close();
+}
+
 // ---------- Ekrano nuotraukos manifestui (turtingesnis diegimo langas Android/Chrome) ----------
 {
   const outDir = join(ROOT, 'app/img');
@@ -409,7 +499,7 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   await page.waitForSelector('.board');
   await page.screenshot({ path: join(outDir, 'screenshot-narrow-home.png') });
   await go(page, '/istorija');
-  await page.waitForSelector('.month-total');
+  await page.waitForSelector('.week-summary');
   await page.screenshot({ path: join(outDir, 'screenshot-narrow-history.png') });
   await ctx.close();
   const w = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'lt-LT', timezoneId: 'Europe/Vilnius' });

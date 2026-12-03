@@ -20,7 +20,7 @@ export async function profile({ main, profile: p, refreshProfile, logout, isAdmi
       <div class="board profile-head">
         <span class="avatar">${initials(p.full_name)}</span>
         <div><div class="where">${p.full_name || 'Be vardo'}</div>
-          <div class="label">${p.job_title || (isAdmin ? 'Administratorius' : 'Darbuotojas')}</div></div>
+          <div class="label">${p.job_title || (isAdmin ? 'Administratorius' : p.role === 'manager' ? 'Projekto vadovas' : 'Darbuotojas')}</div></div>
       </div>
 
       <h2 class="section-title">Asmeninė informacija</h2>

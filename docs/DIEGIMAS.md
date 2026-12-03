@@ -56,6 +56,8 @@ WORKFORCE atsiras Doke ir aplanke „Programos“, atsidarys atskirame lange.
 2. Pirmą kartą programėlė paaiškins, kam reikia kameros, ir paprašys leidimo — pasirinkite **Leisti**.
 3. Nukreipkite kamerą į darbo vietoje pakabintą QR kodą. Atsiras žalias patvirtinimo ekranas su laiku.
 4. Išeidami nuskaitykite tą patį kodą — bus užregistruotas išvykimas ir parodytas išdirbtas laikas.
+5. Kiekvienas atvykimas ir išvykimas iškart nueina **projekto vadovui patvirtinti**. Kol jis nepatvirtina, įrašas pažymėtas „Laukia patvirtinimo“. Jei vadovas įrašą atmes, gausite pranešimą su priežastimi.
+6. **Darbo istorija → Savaitė** rodo kiekvieną dieną (pirmadienis–penktadienis) su tiksliu laiku valandomis ir minutėmis, o apačioje — savaitės suvestinę. Penktadienį 17:00 kiekvienas darbuotojas gauna savaitės suvestinę pranešimu.
 
 Jei kamera neveikia, paspauskite **Įvesti kodą ranka** ir įveskite 8 simbolių kodą, atspausdintą po QR kodu.
 Registracijai **būtinas internetas** — be ryšio laikas neregistruojamas ir neišsaugomas telefone.
@@ -75,7 +77,11 @@ Reikia: [Supabase](https://supabase.com) projekto, [Vercel](https://vercel.com) 
 1. Sukurkite Supabase projektą (regionas: **Frankfurt (eu-central-1)** — duomenys lieka ES).
 2. **SQL Editor** → įklijuokite ir paleiskite `supabase/migrations/20261129000000_init.sql`.
    Sukuriamos lentelės, RLS taisyklės, privati saugykla `documents` ir funkcijos.
-3. (Rekomenduojama) **Database → Extensions** → įjunkite `pg_cron`, tada paleiskite `supabase/migrations/20261129000100_cron.sql` — kasdien 09:00 darbuotojams bus priminta apie trūkstamus dokumentus.
+3. Ta pačia tvarka paleiskite (kiekvieną atskirai, po vieną):
+   - `supabase/migrations/20261203000000_manager_role.sql` — nauja rolė „Projekto vadovas“;
+   - `supabase/migrations/20261203000100_attendance_approval.sql` — atvykimų/išvykimų tvirtinimas, savaitės žiniaraštis, savaitės suvestinės.
+   Senesni lankomumo įrašai automatiškai pažymimi kaip patvirtinti. Migracijas galima paleisti pakartotinai — nieko nesugadins.
+4. (Rekomenduojama) **Database → Extensions** → įjunkite `pg_cron`, tada paleiskite `supabase/migrations/20261129000100_cron.sql` (kasdien 09:00 priminimas apie trūkstamus dokumentus) ir `supabase/migrations/20261203000200_weekly_summary_cron.sql` (penktadienį apie 17:00 Lietuvos laiku savaitės suvestinė darbuotojams ir vadovams).
 4. **Project Settings → API**: nusikopijuokite **Project URL** ir **anon public** raktą.
    ⚠️ **service_role** rakto niekada nedėkite į Vercel aplinkos kintamuosius — build tai patikrina ir sustabdo.
 
@@ -108,7 +114,7 @@ Reikia: [Supabase](https://supabase.com) projekto, [Vercel](https://vercel.com) 
    - Type: **Supabase Edge Functions** → `send-push`
    - HTTP Headers: `x-webhook-secret` = ta pati `PUSH_WEBHOOK_SECRET` reikšmė
 
-Pranešimai siunčiami automatiškai, kai: patvirtinama / atmetama paskyra, patvirtinamas / atmetamas dokumentas, trūksta privalomų dokumentų, administratorius pakeičia lankomumo įrašą. Administratoriai gauna pranešimus apie naujas paskyras ir dokumentus.
+Pranešimai siunčiami automatiškai, kai: patvirtinama / atmetama paskyra, patvirtinamas / atmetamas dokumentas, trūksta privalomų dokumentų, administratorius pakeičia lankomumo įrašą, vadovas atmeta atvykimą/išvykimą, penktadienio savaitės suvestinė. Projekto vadovai gauna pranešimą apie kiekvieną atvykimą ir išvykimą. Administratoriai gauna pranešimus apie naujas paskyras ir dokumentus.
 
 ### 2.4. Vercel
 
@@ -134,7 +140,19 @@ Jei Supabase naudojate su nuosavu domenu (ne `*.supabase.co`), papildykite `conn
    update public.profiles set role = 'admin', status = 'approved'
    where email = 'jusu@el.pastas.lt';
    ```
-3. Prisijunkite iš naujo — atsidarys administravimo skydelis (Apžvalga, Darbuotojai, Dokumentai, Lankomumas, Objektai). Kitus administratorius galima paskirti programėlėje: *Darbuotojai → darbuotojas → Suteikti administratoriaus teises*.
+3. Atsijunkite ir prisijunkite iš naujo — atsidarys administravimo skydelis (Apžvalga, Tvirtinti, Savaitė, Darbuotojai, Dokumentai).
+
+### 2.5a. Projekto vadovas
+
+Programėlėje: *Darbuotojai → Aktyvūs → pasirinkite žmogų → Rolė programėlėje → **Projekto vadovas***. Arba SQL:
+```sql
+update public.profiles set role = 'manager' where email = 'vadovo@el.pastas.lt';
+```
+Projekto vadovas:
+- gauna pranešimą apie kiekvieną atvykimą ir išvykimą ir patvirtina jį lange **Tvirtinti** (vienu paspaudimu, arba „Patvirtinti visus“); gali atmesti su priežastimi arba pataisyti laiką;
+- mato **Savaitės žiniaraštį**: visi darbuotojai × Pr–Pn, tikslios valandos ir minutės, savaitės suma, CSV (Excel) ir spausdinimas;
+- negali tvirtinti savo paties įrašų (juos tvirtina administratorius);
+- pats taip pat registruojasi QR kodu (meniu „QR“ ir „Mano laikas“).
 
 ### 2.6. Darbo vietų QR kodai
 

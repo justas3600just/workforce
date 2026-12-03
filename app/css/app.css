@@ -408,11 +408,13 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .platform-tabs button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); font-weight: 600; font-size: 15px; cursor: pointer; }
 .platform-tabs button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
 
-/* ---------- Spausdinimas (QR plakatas) ---------- */
+/* ---------- Spausdinimas ---------- */
 .print-only { display: none; }
 @media print {
   body { background: #fff; }
-  .app > *:not(.print-area), .bottom-nav, .topbar, .toast-wrap, .sheet-backdrop { display: none !important; }
+  .bottom-nav, .topbar, .toast-wrap, .sheet-backdrop, .offline-bar { display: none !important; }
+  /* QR plakatas: spausdinama tik plakato sritis */
+  .app:has(.print-area) > *:not(.print-area) { display: none !important; }
   .print-only, .print-area { display: block !important; }
   .poster { text-align: center; padding: 10mm; font-family: var(--text); color: #000; }
   .poster h1 { font: 400 40pt/1 var(--display); margin-bottom: 4mm; }
@@ -420,6 +422,18 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
   .poster svg { width: 120mm; height: 120mm; margin: 0 auto; }
   .poster .code { font: 400 28pt/1 var(--display); letter-spacing: .15em; margin-top: 6mm; }
   .poster ol { text-align: left; font-size: 14pt; max-width: 140mm; margin: 8mm auto 0; }
+  /* Žiniaraštis */
+  .app.has-nav { padding-left: 0 !important; }
+  .main, .main.wide { max-width: none; padding: 0; }
+  .week-tools, .month-switch .icon-btn, .ts-legend, .notice { display: none !important; }
+  .month-switch { padding: 0 0 4mm; }
+  .week-summary { background: #fff !important; color: #000 !important; border: 1px solid #999; }
+  .week-summary span, .ws-title, .ws-grid span { color: #333 !important; }
+  .ts-wrap { overflow: visible; border: 1px solid #999; }
+  .ts { font-size: 9pt; min-width: 0; }
+  .ts th, .ts td { position: static !important; background: #fff !important; color: #000 !important; }
+  .ts .avatar { display: none; }
+  @page { size: A4 landscape; margin: 12mm; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -461,3 +475,132 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .kv a { color: inherit; }
 .sheet .kv { margin-bottom: 4px; }
 .confirm .btn.ghost { color: #fff; }
+
+/* =====================================================================
+   Projekto vadovas: tvirtinimas, savaitės žiniaraštis, savaitės suvestinė
+   ===================================================================== */
+.main.wide { max-width: 1120px; }
+.nav-badge {
+  position: absolute; top: -4px; right: -2px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--stop); color: #fff; font: 700 11px/20px var(--text); text-align: center; box-shadow: 0 0 0 2px var(--ink);
+}
+.bottom-nav a .ico { position: relative; }
+.chip.tiny { font-size: 11px; padding: 2px 8px; margin-top: 4px; }
+.trail { display: flex; flex-direction: column; align-items: flex-end; }
+.avatar.sm { width: 38px; height: 38px; border-radius: 12px; font-size: 16px; }
+.warn-text { color: var(--stop) !important; font-weight: 600; }
+.role-tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; vertical-align: 2px; background: var(--ground); color: var(--steel); }
+.role-tag.manager { background: var(--wait-bg); color: var(--wait); }
+.role-tag.admin { background: var(--ink); color: #fff; }
+.role-seg button { font-size: 13px; }
+
+/* Tvirtinimo eilė */
+.approve-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  background: var(--ink); color: #fff; border-radius: var(--r-panel); padding: 16px 18px;
+}
+.approve-head b { display: block; font: 400 44px/1 var(--display); font-variant-numeric: tabular-nums; }
+.approve-head span { color: #AEB7C4; font-size: 14px; }
+.approve-head .btn { flex: none; }
+.live-note { margin: 8px 4px 14px; display: flex; align-items: center; gap: 6px; }
+.approval { border-bottom: 1px solid var(--line); border-left: 4px solid var(--go); }
+.approval.out { border-left-color: var(--ink); }
+.approval:last-child { border-bottom: 0; }
+.approval-main { display: flex; align-items: center; gap: 12px; padding: 14px 16px 10px; }
+.approval-main .grow { flex: 1; min-width: 0; }
+.approval-main .primary-text { font-weight: 700; }
+.approval-main .secondary-text { font-size: 14px; color: var(--steel); }
+.approval-main .secondary-text b { color: var(--ink); }
+.approval-time { text-align: right; flex: none; }
+.approval-time .kind { display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.approval-time .kind.in { color: var(--go); }
+.approval-time .kind.out { color: var(--steel); }
+.approval-time b { font: 400 30px/1 var(--display); }
+.approval .row-actions { padding: 0 16px 14px; }
+.approval .row-actions .icon-only { flex: 0 0 52px; padding: 0; }
+.approval .row-actions .icon-only svg { margin: 0; }
+.own-note { padding: 0 16px 14px; }
+
+/* Savaitės žiniaraštis */
+.week-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.week-bar .month-switch { flex: 1 1 320px; }
+.week-tools { flex: none; gap: 8px; }
+.week-tools .btn { flex: none; }
+.week-summary { background: var(--ink); color: #fff; border-radius: var(--r-panel); padding: 18px; margin: 14px 0; }
+.week-summary.final { box-shadow: inset 0 0 0 3px var(--hivis); }
+.ws-title { color: #AEB7C4; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.ws-big { font: 400 46px/1.05 var(--display); margin: 6px 0 4px; }
+.ws-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; }
+.ws-grid b { display: block; font: 400 26px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.ws-grid b small { font-size: 16px; color: #AEB7C4; }
+.ws-grid span { font-size: 12px; color: #AEB7C4; }
+.ws-grid .wait b { color: var(--hivis); }
+.ws-note { color: #AEB7C4; font-size: 13px; margin-top: 12px; }
+@media (max-width: 520px) { .ws-grid { grid-template-columns: 1fr 1fr; } }
+
+.ts-wrap { overflow-x: auto; background: var(--surface); border-radius: var(--r-panel); -webkit-overflow-scrolling: touch; }
+.ts { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; min-width: 640px; }
+.ts th, .ts td { padding: 10px 8px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ts thead th { font-size: 12px; color: var(--steel); font-weight: 700; text-transform: uppercase; background: #F6F7F9; }
+.ts thead th small { display: block; font-size: 13px; color: var(--ink); text-transform: none; }
+.ts thead th.today { background: var(--hivis); }
+.ts thead th.we { background: #EFF1F4; }
+.ts th.name { text-align: left; position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 180px; max-width: 240px; }
+.ts thead th.name { background: #F6F7F9; z-index: 2; }
+.ts tbody th.name { font-weight: 400; }
+.ts tbody th.name .nm { display: flex; align-items: center; gap: 10px; }
+.ts tbody th.name .nm > span:last-child { min-width: 0; }
+.ts tbody th.name b { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ts tbody th.name small { display: block; color: var(--steel); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.ts tbody tr { cursor: pointer; }
+.ts tbody tr:hover td, .ts tbody tr:hover th.name, .ts tbody tr:focus-visible td { background: #F3F5F7; }
+.ts td > span { display: block; font-weight: 700; font-size: 15px; }
+.ts td small { display: block; font-size: 11px; color: var(--steel); }
+.ts td.c-ok > span { color: var(--go); }
+.ts td.c-wait { background: var(--wait-bg); }
+.ts td.c-wait > span { color: var(--wait); }
+.ts td.c-open > span { color: var(--go); }
+.ts td.c-bad { background: var(--stop-bg); }
+.ts td.c-bad > span { color: var(--stop); }
+.ts .total { font-weight: 700; font-size: 16px; background: #F6F7F9; border-left: 1px solid var(--line); }
+.ts td.total.has-wait { color: var(--wait); }
+.ts tfoot th, .ts tfoot td { border-bottom: 0; font-weight: 700; background: #F6F7F9; }
+.ts-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 4px 0; }
+.ts-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.lg.ok { background: var(--go); }
+.lg.wait { background: var(--wait-bg); box-shadow: inset 0 0 0 1px var(--wait); }
+.lg.bad { background: var(--stop-bg); box-shadow: inset 0 0 0 1px var(--stop); }
+
+/* Darbuotojo savaitė */
+.week-list { display: grid; gap: 10px; margin-top: 12px; }
+.wday { background: var(--surface); border-radius: 18px; padding: 14px 16px; }
+.wday.is-today { box-shadow: inset 0 0 0 2px var(--hivis); }
+.wday.future { opacity: .55; }
+.wday-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.wday-head b { display: block; font-size: 16px; }
+.wday-head .subtle { font-size: 13px; }
+.wday-total { font: 400 22px/1 var(--display); text-align: right; }
+.wday-total .subtle { font: 600 14px/1 var(--text); }
+.wday-shift { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.wday-shift .times { font-weight: 700; }
+.wday-shift .wp { font-size: 13px; color: var(--steel); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wday-rejected { margin-top: 8px; font-size: 13px; color: var(--stop); }
+
+/* Vadovo savaitė – darbuotojo detalės lape */
+.week-days { display: grid; gap: 8px; }
+.wd { background: var(--ground); border-radius: 14px; padding: 10px 12px; }
+.wd.off { opacity: .6; }
+.wd-head { display: flex; gap: 8px; align-items: baseline; }
+.wd-total { margin-left: auto; font-weight: 700; }
+.wd-shift { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; font-size: 14px; }
+
+/* Apžvalgos nuorodos */
+.quick-links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+.quick { background: var(--surface); border-radius: 16px; padding: 14px 12px; display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--ink); font-weight: 600; font-size: 14px; min-height: 44px; }
+.quick svg { width: 24px; height: 24px; color: var(--steel); }
+
+/* Skenavimo patvirtinimas */
+.confirm .pending-note { display: flex; gap: 10px; align-items: center; margin-top: 18px; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.18); font-size: 15px; text-align: left; max-width: 420px; }
+.confirm .pending-note svg { width: 22px; height: 22px; flex: none; }
+.board .meta { flex-wrap: wrap; }

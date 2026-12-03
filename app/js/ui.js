@@ -57,6 +57,10 @@ const P = {
   wifiOff: '<path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5-2.7M14.5 10.4A10 10 0 0 1 19 13M2 9.5a14 14 0 0 1 4.5-2.8M11 5.5a14 14 0 0 1 11 4"/><circle cx="12" cy="20" r="1" fill="currentColor"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  approve: '<path d="m3 12.5 4 4L15 8.5"/><path d="m11 16.5 1 0 9-9"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 export const icon = (name, cls = '') =>
   raw(`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${P[name] || ''}</svg>`);
@@ -167,6 +171,43 @@ export const hhmm = (minutes) => {
   const m = Math.max(0, Math.round(minutes));
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 };
+/** YYYY-MM-DD + n dienų */
+export function addDays(dayKey, n) {
+  const t = new Date(`${dayKey}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}
+/** Savaitės pirmadienis (YYYY-MM-DD) */
+export const mondayOf = (dayKey) => addDays(dayKey, -((new Date(`${dayKey}T12:00:00Z`).getUTCDay() + 6) % 7));
+const WD = ['Pirmadienis', 'Antradienis', 'Trečiadienis', 'Ketvirtadienis', 'Penktadienis', 'Šeštadienis', 'Sekmadienis'];
+const WD_SHORT = ['Pr', 'An', 'Tr', 'Kt', 'Pn', 'Š', 'S'];
+const wdIndex = (dayKey) => (new Date(`${dayKey}T12:00:00Z`).getUTCDay() + 6) % 7;
+export const weekdayName = (dayKey) => WD[wdIndex(dayKey)];
+export const weekdayShort = (dayKey) => WD_SHORT[wdIndex(dayKey)];
+export const isWeekend = (dayKey) => wdIndex(dayKey) >= 5;
+/** Dienos pavadinimas be savaitės dienos: „gruodžio 1 d.“ */
+export const monthDay = (dayKey) => fMD.format(new Date(`${dayKey}T12:00:00Z`));
+/** ISO savaitės numeris */
+export function isoWeek(dayKey) {
+  const t = new Date(`${dayKey}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + 3 - ((t.getUTCDay() + 6) % 7));
+  const firstThu = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((t - firstThu) / 864e5 - 3 + ((firstThu.getUTCDay() + 6) % 7)) / 7);
+}
+/** „Gruodžio 1–7 d.“ arba „Lapkričio 24 – gruodžio 1 d.“ */
+export function weekLabel(monday) {
+  const sun = addDays(monday, 6);
+  const a = fMD.format(new Date(`${monday}T12:00:00Z`));
+  const b = fMD.format(new Date(`${sun}T12:00:00Z`));
+  const sameMonth = monday.slice(5, 7) === sun.slice(5, 7);
+  return cap(sameMonth ? `${a.replace(/\s*d\.$/, '')}–${sun.slice(8).replace(/^0/, '')} d.` : `${a} – ${b}`);
+}
+/** Tiksli trukmė: „8 val. 05 min.“ (lentelėms – lygiuoti stulpeliai) */
+export function hm(minutes) {
+  const m = Math.max(0, Math.round(minutes || 0));
+  return `${Math.floor(m / 60)} val. ${String(m % 60).padStart(2, '0')} min.`;
+}
+
 export const fileSize = (b) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
 export const greeting = () => {
   const h = Number(fmt({ hour: '2-digit', hour12: false }).format(new Date()));
@@ -205,6 +246,7 @@ export function friendlyError(e) {
   if (/already registered|already exists/i.test(m)) return 'Toks el. paštas jau užregistruotas. Prisijunkite.';
   if (/Password should be at least/i.test(m)) return 'Slaptažodis per trumpas (bent 8 simboliai).';
   if (/rate limit|too many/i.test(m)) return 'Per daug bandymų. Palaukite kelias minutes.';
+  if (/Savo lankomumo/i.test(m)) return 'Savo lankomumo įrašų tvirtinti ar keisti negalite – tai daro administratorius.';
   if (e.status === 403 || e.code === '42501') return 'Neturite teisės atlikti šio veiksmo.';
   if (e.status >= 500) return 'Serverio klaida. Bandykite dar kartą vėliau.';
   return m || 'Įvyko klaida.';

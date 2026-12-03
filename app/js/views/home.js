@@ -1,6 +1,6 @@
 import { db, userId } from '../api.js';
-import { html, render, icon, time, dayLabel, duration, hhmm, greeting, firstName, isStandalone, toast, friendlyError } from '../ui.js';
-import { todayEvents, workplaceNames, pairEvents, docTypes, docSummary } from '../store.js';
+import { html, render, icon, time, dayLabel, duration, hhmm, greeting, firstName, isStandalone, toast, friendlyError, localDayKey, mondayOf, addDays } from '../ui.js';
+import { todayEvents, workplaceNames, pairEvents, docTypes, docSummary, shifts } from '../store.js';
 import { pushSupport, enablePush } from '../pwa.js';
 
 const PUSH_DISMISS = 'wf.push-dismissed';
@@ -9,12 +9,17 @@ const INSTALL_DISMISS = 'wf.install-dismissed';
 export async function home({ main, profile, setTitle }) {
   setTitle(`${greeting()}, ${firstName(profile.full_name) || 'kolega'}`);
   const approved = profile.status === 'approved';
-  const [events, names, types, docs] = await Promise.all([
+  const todayKey = localDayKey(new Date());
+  const [events, names, types, docs, week] = await Promise.all([
     approved ? todayEvents() : Promise.resolve([]),
     approved ? workplaceNames() : Promise.resolve({}),
     docTypes(),
     db.select('documents', `select=id,doc_type_id,status,rejection_reason,created_at&user_id=eq.${userId()}&order=created_at.desc`),
+    approved ? shifts(mondayOf(todayKey), addDays(todayKey, -1), userId()).catch(() => []) : Promise.resolve([]),
   ]);
+  // Ankstesnių šios savaitės dienų suma (šiandiena skaičiuojama gyvai)
+  const weekBefore = week.reduce((a, s) => a + (s.minutes || 0), 0);
+  const APPROVAL = { pending: ['Laukia patvirtinimo', 'wait'], approved: ['Patvirtinta', 'ok'], rejected: ['Atmesta', 'bad'] };
   let timer = null;
 
   const draw = () => {
@@ -48,6 +53,7 @@ export async function home({ main, profile, setTitle }) {
           <div class="meta">
             <div><b class="num" data-live>${hhmm(minutes)}</b><span>Išdirbta šiandien</span></div>
             <div><b class="num">${firstIn ? time(firstIn.created_at) : '—'}</b><span>Atvykote</span></div>
+            <div><b class="num" data-week>${hhmm(weekBefore + minutes)}</b><span>Ši savaitė</span></div>
           </div>
         </section>`}
 
@@ -90,8 +96,10 @@ export async function home({ main, profile, setTitle }) {
             <div class="row">
               <span class="lead ${e.kind === 'check_in' ? 'in' : 'out'}">${icon(e.kind === 'check_in' ? 'check' : 'logout')}</span>
               <div class="grow"><div class="primary-text">${e.kind === 'check_in' ? 'Atvykimas' : 'Išvykimas'}</div>
-                <div class="secondary-text">${names[e.workplace_id] || ''}</div></div>
-              <div class="trail"><div class="time">${time(e.created_at)}</div></div>
+                <div class="secondary-text">${names[e.workplace_id] || ''}</div>
+                ${e.approval_status === 'rejected' && e.rejection_reason ? html`<div class="secondary-text wrap">Priežastis: ${e.rejection_reason}</div>` : ''}</div>
+              <div class="trail"><div class="time">${time(e.created_at)}</div>
+                ${APPROVAL[e.approval_status] ? html`<span class="chip tiny ${APPROVAL[e.approval_status][1]}">${APPROVAL[e.approval_status][0]}</span>` : ''}</div>
             </div>`)}
         </div>
         ${openSince ? '' : html`<p class="subtle small section-title">Iš viso šiandien: ${duration(minutes)}</p>`}` : ''}
@@ -116,6 +124,8 @@ export async function home({ main, profile, setTitle }) {
   timer = setInterval(() => {
     const el = main.querySelector('[data-live]');
     if (el) el.textContent = hhmm(pairEvents(events).minutes);
+    const w = main.querySelector('[data-week]');
+    if (w) w.textContent = hhmm(weekBefore + pairEvents(events).minutes);
   }, 30000);
   return () => clearInterval(timer);
 }

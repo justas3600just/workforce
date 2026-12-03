@@ -2,7 +2,7 @@
 import { auth, getSession, onAuthChange, db, userId, configured } from './api.js';
 import { html, render, icon, toast, friendlyError, $ } from './ui.js';
 import { registerSW, resubscribeIfEnabled, setBadge, detachPushOnLogout } from './pwa.js';
-import { store, refreshUnread } from './store.js';
+import { store, refreshUnread, refreshPendingApprovals } from './store.js';
 
 const app = document.getElementById('app');
 
@@ -15,13 +15,21 @@ const EMP_NAV = [
 ];
 const ADMIN_NAV = [
   { path: '/admin', label: 'Apžvalga', icon: 'dashboard' },
+  { path: '/admin/tvirtinti', label: 'Tvirtinti', icon: 'approve', badge: 'approvals' },
+  { path: '/admin/savaite', label: 'Savaitė', icon: 'calendar' },
   { path: '/admin/darbuotojai', label: 'Darbuotojai', icon: 'team' },
   { path: '/admin/dokumentai', label: 'Dokumentai', icon: 'docs' },
-  { path: '/admin/lankomumas', label: 'Lankomumas', icon: 'history' },
-  { path: '/admin/objektai', label: 'Objektai', icon: 'pin' },
+];
+// Projekto vadovas: tvirtina lankomumą ir pats registruojasi darbo vietoje
+const MANAGER_NAV = [
+  { path: '/admin/tvirtinti', label: 'Tvirtinti', icon: 'approve', badge: 'approvals' },
+  { path: '/admin/savaite', label: 'Savaitė', icon: 'calendar' },
+  { path: '/qr', label: 'QR', icon: 'qr' },
+  { path: '/istorija', label: 'Mano laikas', icon: 'history' },
+  { path: '/profilis', label: 'Profilis', icon: 'user' },
 ];
 
-// access: public | guest (tik neprisijungę) | user | approved | admin
+// access: public | guest (tik neprisijungę) | user | manager (vadovas ar adminas) | admin
 const ROUTES = [
   { re: /^\/prisijungti$/, access: 'guest', load: () => import('./views/auth.js').then((m) => m.login) },
   { re: /^\/registracija$/, access: 'guest', load: () => import('./views/auth.js').then((m) => m.register) },
@@ -35,9 +43,11 @@ const ROUTES = [
   { re: /^\/profilis$/, access: 'user', nav: 'auto', title: 'Profilis', load: () => import('./views/profile.js').then((m) => m.profile) },
   { re: /^\/pranesimai$/, access: 'user', nav: 'auto', title: 'Pranešimai', back: true, load: () => import('./views/profile.js').then((m) => m.notifications) },
   { re: /^\/admin$/, access: 'admin', nav: 'admin', title: 'Apžvalga', load: () => import('./views/admin.js').then((m) => m.dashboard) },
+  { re: /^\/admin\/tvirtinti$/, access: 'manager', nav: 'admin', title: 'Lankomumo tvirtinimas', load: () => import('./views/approvals.js').then((m) => m.approvals) },
+  { re: /^\/admin\/savaite$/, access: 'manager', nav: 'admin', wide: true, title: 'Savaitės žiniaraštis', load: () => import('./views/timesheet.js').then((m) => m.timesheet) },
   { re: /^\/admin\/darbuotojai$/, access: 'admin', nav: 'admin', title: 'Darbuotojai', load: () => import('./views/admin.js').then((m) => m.people) },
   { re: /^\/admin\/dokumentai$/, access: 'admin', nav: 'admin', title: 'Dokumentų peržiūra', load: () => import('./views/admin.js').then((m) => m.reviewDocs) },
-  { re: /^\/admin\/lankomumas$/, access: 'admin', nav: 'admin', title: 'Lankomumas', load: () => import('./views/admin.js').then((m) => m.attendance) },
+  { re: /^\/admin\/lankomumas$/, access: 'manager', nav: 'admin', title: 'Dienos lankomumas', back: true, load: () => import('./views/admin.js').then((m) => m.attendance) },
   { re: /^\/admin\/objektai$/, access: 'admin', nav: 'admin', title: 'Objektai ir QR kodai', load: () => import('./views/admin.js').then((m) => m.workplaces) },
 ];
 
@@ -60,7 +70,12 @@ async function ensureProfile(force = false) {
   return store.profile;
 }
 
-function homeFor(p) { return p?.role === 'admin' && p.status === 'approved' ? '/admin' : '/'; }
+function homeFor(p) {
+  if (p?.status !== 'approved') return '/';
+  if (p.role === 'admin') return '/admin';
+  if (p.role === 'manager') return '/admin/tvirtinti';
+  return '/';
+}
 
 async function route() {
   const seq = ++renderSeq;
@@ -107,10 +122,16 @@ async function route() {
     return;
   }
   const isAdmin = profile?.role === 'admin' && profile?.status === 'approved';
-  if (r.access === 'admin' && !isAdmin) { navigate('/', { replace: true }); return; }
+  const isManager = profile?.role === 'manager' && profile?.status === 'approved';
+  const isStaff = isAdmin || isManager;
+  if (r.access === 'admin' && !isAdmin) { navigate(homeFor(profile), { replace: true }); return; }
+  if (r.access === 'manager' && !isStaff) { navigate('/', { replace: true }); return; }
   if (r.nav === 'employee' && isAdmin) { navigate('/admin', { replace: true }); return; }
+  if (path === '/' && isManager) { navigate('/admin/tvirtinti', { replace: true }); return; }
 
-  const navKind = r.nav === 'auto' ? (profile ? (isAdmin ? 'admin' : 'employee') : null) : r.nav;
+  // Meniu priklauso nuo rolės (vadovas mato savo meniu ir darbuotojo puslapiuose)
+  const roleNav = isAdmin ? 'admin' : isManager ? 'manager' : 'employee';
+  const navKind = r.nav ? (profile ? roleNav : (r.nav === 'auto' ? null : r.nav)) : null;
   const view = await r.load();
   if (seq !== renderSeq) return;
 
@@ -120,11 +141,11 @@ async function route() {
     return;
   }
 
-  renderFrame({ title: r.title, navKind, path, back: r.back, publicPage: r.access === 'public' && !session });
+  renderFrame({ title: r.title, navKind, path, back: r.back, wide: r.wide, publicPage: r.access === 'public' && !session });
   const main = $('#main');
   try {
     cleanup = await view({
-      main, root: app, query, navigate, profile, isAdmin, logout,
+      main, root: app, query, navigate, profile, isAdmin, isManager, isStaff, logout,
       setTitle: (t) => { const h = $('#page-title'); if (h) h.textContent = t; },
       refreshProfile: () => ensureProfile(true),
     });
@@ -135,6 +156,14 @@ async function route() {
     main.querySelector('[data-retry]')?.addEventListener('click', () => route());
   }
   if (session) refreshUnread().then(updateBell).catch(() => {});
+  if (isStaff) refreshPendingApprovals().then(updateNavBadges).catch(() => {});
+}
+
+function updateNavBadges() {
+  document.querySelectorAll('[data-nav-badge="approvals"]').forEach((b) => {
+    b.hidden = !store.pendingApprovals;
+    b.textContent = store.pendingApprovals > 99 ? '99+' : String(store.pendingApprovals);
+  });
 }
 
 function updateBell() {
@@ -145,8 +174,9 @@ function updateBell() {
   setBadge(store.unread);
 }
 
-function renderFrame({ title, navKind, path, back, publicPage }) {
-  const items = navKind === 'admin' ? ADMIN_NAV : EMP_NAV;
+function renderFrame({ title, navKind, path, back, wide, publicPage }) {
+  const items = navKind === 'admin' ? ADMIN_NAV : navKind === 'manager' ? MANAGER_NAV : EMP_NAV;
+  const staffNav = navKind === 'admin' || navKind === 'manager';
   const active = (p) => (p === '/' || p === '/admin' ? path === p : path === p || path.startsWith(`${p}/`));
   render(app, html`
     <div class="offline-bar" id="offline-bar" hidden>Nėra interneto ryšio. Registracija ir duomenys nepasiekiami.</div>
@@ -157,12 +187,13 @@ function renderFrame({ title, navKind, path, back, publicPage }) {
         <a class="icon-btn" href="/pranesimai" data-link aria-label="Pranešimai">${icon('bell')}<span class="badge-dot" id="bell-count" hidden></span></a>
         ${navKind === 'admin' ? html`<a class="icon-btn" href="/profilis" data-link aria-label="Profilis">${icon('user')}</a>` : ''}` : ''}
     </header>
-    <main class="main ${navKind ? '' : 'no-nav'}" id="main" tabindex="-1"><div class="empty"><div class="spinner dark"></div></div></main>
-    ${navKind ? html`<nav class="bottom-nav ${navKind === 'admin' ? 'admin' : ''}" aria-label="${navKind === 'admin' ? 'Administravimo meniu' : 'Pagrindinis meniu'}">
-      ${items.map((it) => html`<a href="${it.path}" data-link ${active(it.path) ? html`aria-current="page"` : ''}><span class="ico">${icon(it.icon)}</span>${it.label}</a>`)}
+    <main class="main ${navKind ? '' : 'no-nav'} ${wide ? 'wide' : ''}" id="main" tabindex="-1"><div class="empty"><div class="spinner dark"></div></div></main>
+    ${navKind ? html`<nav class="bottom-nav ${staffNav ? 'admin' : ''}" aria-label="${staffNav ? 'Vadovo meniu' : 'Pagrindinis meniu'}">
+      ${items.map((it) => html`<a href="${it.path}" data-link ${active(it.path) ? html`aria-current="page"` : ''}><span class="ico">${icon(it.icon)}${it.badge ? html`<span class="nav-badge" data-nav-badge="${it.badge}" hidden></span>` : ''}</span>${it.label}</a>`)}
     </nav>` : ''}`);
   app.classList.toggle('has-nav', Boolean(navKind));
   updateBell();
+  updateNavBadges();
   updateOnline();
 }
 
@@ -217,6 +248,13 @@ document.addEventListener('click', (e) => {
 });
 window.addEventListener('popstate', route);
 window.addEventListener('wf:refresh-unread', () => refreshUnread().then(updateBell).catch(() => {}));
+window.addEventListener('wf:refresh-approvals', updateNavBadges);
+// Vadovo ženkliukas „Tvirtinti“ atsinaujina ir kituose puslapiuose (kas minutę, kai langas matomas)
+setInterval(() => {
+  const p = store.profile;
+  if (document.hidden || !p || !['admin', 'manager'].includes(p.role)) return;
+  refreshPendingApprovals().then(updateNavBadges).catch(() => {});
+}, 60000);
 
 onAuthChange((s) => {
   if (!s && store.profile) { store.reset(); navigate('/prisijungti', { replace: true }); }
