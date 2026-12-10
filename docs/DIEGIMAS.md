@@ -80,6 +80,7 @@ Reikia: [Supabase](https://supabase.com) projekto, [Vercel](https://vercel.com) 
 3. Ta pačia tvarka paleiskite (kiekvieną atskirai, po vieną):
    - `supabase/migrations/20261203000000_manager_role.sql` — nauja rolė „Projekto vadovas“;
    - `supabase/migrations/20261203000100_attendance_approval.sql` — atvykimų/išvykimų tvirtinimas, savaitės žiniaraštis, savaitės suvestinės.
+   - `supabase/migrations/20261211000000_manager_workplaces.sql` — projekto vadovas mato objektų QR kodus.
    Senesni lankomumo įrašai automatiškai pažymimi kaip patvirtinti. Migracijas galima paleisti pakartotinai — nieko nesugadins.
 4. (Rekomenduojama) **Database → Extensions** → įjunkite `pg_cron`, tada paleiskite `supabase/migrations/20261129000100_cron.sql` (kasdien 09:00 priminimas apie trūkstamus dokumentus) ir `supabase/migrations/20261203000200_weekly_summary_cron.sql` (penktadienį apie 17:00 Lietuvos laiku savaitės suvestinė darbuotojams ir vadovams).
 4. **Project Settings → API**: nusikopijuokite **Project URL** ir **anon public** raktą.
@@ -152,7 +153,8 @@ Projekto vadovas:
 - gauna pranešimą apie kiekvieną atvykimą ir išvykimą ir patvirtina jį lange **Tvirtinti** (vienu paspaudimu, arba „Patvirtinti visus“); gali atmesti su priežastimi arba pataisyti laiką;
 - mato **Savaitės žiniaraštį**: visi darbuotojai × Pr–Pn, tikslios valandos ir minutės, savaitės suma, CSV (Excel) ir spausdinimas;
 - negali tvirtinti savo paties įrašų (juos tvirtina administratorius);
-- pats taip pat registruojasi QR kodu (meniu „QR“ ir „Mano laikas“).
+- mato objektų QR kodus (meniu **Objekto QR**): gali parodyti kodą darbuotojams per visą savo telefono ar planšetės ekraną arba atspausdinti plakatą. Kurti, redaguoti ir keisti QR kodus gali tik administratorius (reikia migracijos `20261211000000_manager_workplaces.sql`);
+- pats taip pat registruojasi QR kodu (meniu „Registruotis“ ir „Mano laikas“).
 
 ### 2.6. Darbo vietų QR kodai
 

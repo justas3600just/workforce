@@ -44,8 +44,8 @@ vercel.json          rewrites, security + cache headers
 
 | Suite | Command | Result |
 |---|---|---|
-| Database security & logic (real Postgres 16, Supabase stubs) | `npm run test:db` | 87/87 |
-| End-to-end in Chrome (iPhone 15, Pixel 7, desktop viewports; mock Supabase) | `xvfb-run npm run test:e2e` | 77/77 |
+| Database security & logic (real Postgres 16, Supabase stubs) | `npm run test:db` | 92/92 |
+| End-to-end in Chrome (iPhone 15, Pixel 7, desktop viewports; mock Supabase) | `xvfb-run npm run test:e2e` | 82/82 |
 | Real PWA install in a clean Chrome (DevTools pipe): installable → installed → opens in standalone window → shortcut → uninstall | `xvfb-run npm run test:install` | 7/7 |
 
 Not testable in this environment: Safari on iPhone/iPad/macOS, Chrome on a physical Android device, actual push delivery, and camera-based QR *decoding* (Linux Chrome has no `BarcodeDetector`; detection is simulated, while generated QR codes are verified by decoding them with OpenCV). See the device checklist in `docs/DIEGIMAS.md` §3.
