@@ -387,21 +387,24 @@ export async function attendance({ main, query, isAdmin }) {
 // =====================================================================
 const qrUrl = (token) => `${location.origin}/q/${token}`;
 
-export async function workplaces({ main }) {
+export async function workplaces({ main, isAdmin }) {
   let rows = [];
+  let showing = null;
   async function load() {
     loading(main);
-    rows = await db.select('workplaces', 'select=*&order=active.desc,name.asc');
+    rows = await db.select('workplaces', `select=*${isAdmin ? '' : '&active=eq.true'}&order=active.desc,name.asc`);
     render(main, html`
-      <button class="btn primary block" type="button" data-new>${icon('plus')}Naujas objektas</button>
+      ${isAdmin ? html`<button class="btn primary block" type="button" data-new>${icon('plus')}Naujas objektas</button>` : html`
+        <div class="notice">${icon('info')}<div class="notice-body"><strong>Darbuotojų registracija</strong>
+          <p>Pasirinkite objektą ir spauskite „Rodyti darbuotojams“: QR kodas atsidarys per visą ekraną, o darbuotojai jį nusiskenuos savo telefonais.</p></div></div>`}
       ${rows.length ? html`<div class="list list-gap">${rows.map((w) => html`
         <button class="row" type="button" data-id="${w.id}">
           <span class="lead">${icon('qr')}</span>
           <div class="grow"><div class="primary-text">${w.name}</div>
             <div class="secondary-text">${w.address || 'Adresas nenurodytas'}${w.radius_m ? `, zona ${w.radius_m} m` : ''}</div></div>
           ${w.active ? icon('chev', 'chev') : html`<span class="chip missing">Neaktyvus</span>`}
-        </button>`)}</div>` : html`<div class="empty">${icon('pin')}<strong>Objektų dar nėra</strong>Sukurkite darbo vietą ir atspausdinkite jos QR kodą.</div>`}`);
-    main.querySelector('[data-new]').addEventListener('click', () => form());
+        </button>`)}</div>` : html`<div class="empty">${icon('pin')}<strong>Objektų dar nėra</strong>${isAdmin ? 'Sukurkite darbo vietą ir atspausdinkite jos QR kodą.' : 'Administratorius dar nesukūrė darbo vietų.'}</div>`}`);
+    main.querySelector('[data-new]')?.addEventListener('click', () => form());
     main.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => detail(rows.find((r) => r.id === b.dataset.id))));
   }
 
@@ -414,15 +417,18 @@ export async function workplaces({ main }) {
       </div>
       ${!w.active ? html`<div class="notice warn">${icon('info')}<div class="notice-body"><strong>Objektas neaktyvus</strong><p>Šio QR kodo nuskaityti negalima.</p></div></div>` : ''}
       <div class="stack sheet-foot">
-        <button class="btn primary block" type="button" data-print>${icon('print')}Spausdinti plakatą</button>
+        ${w.active ? html`<button class="btn primary block" type="button" data-show>${icon('qr')}Rodyti darbuotojams (visas ekranas)</button>` : ''}
+        <button class="btn ${w.active ? 'secondary' : 'primary'} block" type="button" data-print>${icon('print')}Spausdinti plakatą</button>
         <button class="btn secondary block" type="button" data-svg>${icon('download')}Atsisiųsti QR (SVG)</button>
+        ${isAdmin ? html`
         <button class="btn secondary block" type="button" data-edit>${icon('edit')}Redaguoti</button>
         <button class="btn secondary block" type="button" data-rotate>${icon('refresh')}Pakeisti QR kodą</button>
-        <button class="btn ghost block" type="button" data-active>${w.active ? 'Deaktyvuoti objektą' : 'Aktyvuoti objektą'}</button>
+        <button class="btn ghost block" type="button" data-active>${w.active ? 'Deaktyvuoti objektą' : 'Aktyvuoti objektą'}</button>` : ''}
         <button class="btn ghost block" type="button" data-close>Uždaryti</button>
       </div>`, {
       label: w.name,
       onMount(box, close) {
+        box.querySelector('[data-show]')?.addEventListener('click', () => { close(); show(w); });
         box.querySelector('[data-print]').addEventListener('click', () => printPoster(w));
         box.querySelector('[data-svg]').addEventListener('click', () => {
           const blob = new Blob([qrToSVG(qrUrl(w.qr_token))], { type: 'image/svg+xml' });
@@ -431,6 +437,7 @@ export async function workplaces({ main }) {
           a.download = `qr-${w.name.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.svg`;
           document.body.appendChild(a); a.click(); a.remove();
         });
+        if (!isAdmin) return;
         box.querySelector('[data-edit]').addEventListener('click', () => { close(); form(w); });
         box.querySelector('[data-rotate]').addEventListener('click', async () => {
           close();
@@ -507,6 +514,43 @@ export async function workplaces({ main }) {
     });
   }
 
+  /** QR kodas per visą ekraną: vadovas laiko telefoną / planšetę, darbuotojai skenuoja. */
+  async function show(w) {
+    hide();
+    const el = document.createElement('div');
+    el.className = 'qr-show';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', `${w.name} QR kodas`);
+    el.innerHTML = `
+      <div class="qs-top"><b>${esc(w.name)}</b><span class="qs-clock num"></span></div>
+      <div class="qs-qr">${qrToSVG(qrUrl(w.qr_token), { dark: '#000' })}</div>
+      <div class="qs-code num">${esc(fmtCode(w.short_code))}</div>
+      <p class="qs-help">Atidarykite WORKFORCE → <b>QR registracija</b> ir nukreipkite kamerą į šį kodą.<br>Ir atvykstant, ir išvykstant.</p>
+      <button class="btn secondary qs-close" type="button">Uždaryti</button>`;
+    document.body.appendChild(el);
+    const clock = el.querySelector('.qs-clock');
+    const tick = () => { clock.textContent = time(new Date()); };
+    tick();
+    const timer = setInterval(tick, 10000);
+    let lock = null;
+    const getLock = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch { lock = null; } };
+    const onVis = () => { if (document.visibilityState === 'visible' && showing) getLock(); };
+    const onKey = (e) => { if (e.key === 'Escape') hide(); };
+    await getLock();
+    document.addEventListener('visibilitychange', onVis);
+    document.addEventListener('keydown', onKey);
+    el.querySelector('.qs-close').addEventListener('click', hide);
+    el.querySelector('.qs-close').focus();
+    showing = () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('keydown', onKey);
+      lock?.release?.().catch(() => {});
+      el.remove();
+    };
+  }
+  function hide() { if (showing) { const f = showing; showing = null; f(); } }
+
   function printPoster(w) {
     const area = document.createElement('div');
     area.className = 'print-area print-only';
@@ -528,4 +572,5 @@ export async function workplaces({ main }) {
   }
 
   await load();
+  return hide;
 }

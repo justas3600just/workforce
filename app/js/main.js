@@ -24,9 +24,9 @@ const ADMIN_NAV = [
 const MANAGER_NAV = [
   { path: '/admin/tvirtinti', label: 'Tvirtinti', icon: 'approve', badge: 'approvals' },
   { path: '/admin/savaite', label: 'Savaitė', icon: 'calendar' },
-  { path: '/qr', label: 'QR', icon: 'qr' },
+  { path: '/admin/objektai', label: 'Objekto QR', icon: 'pin' },
+  { path: '/qr', label: 'Registruotis', icon: 'qr' },
   { path: '/istorija', label: 'Mano laikas', icon: 'history' },
-  { path: '/profilis', label: 'Profilis', icon: 'user' },
 ];
 
 // access: public | guest (tik neprisijungę) | user | manager (vadovas ar adminas) | admin
@@ -48,7 +48,7 @@ const ROUTES = [
   { re: /^\/admin\/darbuotojai$/, access: 'admin', nav: 'admin', title: 'Darbuotojai', load: () => import('./views/admin.js').then((m) => m.people) },
   { re: /^\/admin\/dokumentai$/, access: 'admin', nav: 'admin', title: 'Dokumentų peržiūra', load: () => import('./views/admin.js').then((m) => m.reviewDocs) },
   { re: /^\/admin\/lankomumas$/, access: 'manager', nav: 'admin', title: 'Dienos lankomumas', back: true, load: () => import('./views/admin.js').then((m) => m.attendance) },
-  { re: /^\/admin\/objektai$/, access: 'admin', nav: 'admin', title: 'Objektai ir QR kodai', load: () => import('./views/admin.js').then((m) => m.workplaces) },
+  { re: /^\/admin\/objektai$/, access: 'manager', nav: 'admin', title: 'Objektai ir QR kodai', load: () => import('./views/admin.js').then((m) => m.workplaces) },
 ];
 
 let renderSeq = 0;
@@ -185,7 +185,7 @@ function renderFrame({ title, navKind, path, back, wide, publicPage }) {
       <h1 id="page-title">${title}</h1>
       ${!publicPage ? html`
         <a class="icon-btn" href="/pranesimai" data-link aria-label="Pranešimai">${icon('bell')}<span class="badge-dot" id="bell-count" hidden></span></a>
-        ${navKind === 'admin' ? html`<a class="icon-btn" href="/profilis" data-link aria-label="Profilis">${icon('user')}</a>` : ''}` : ''}
+        ${navKind === 'admin' || navKind === 'manager' ? html`<a class="icon-btn" href="/profilis" data-link aria-label="Profilis">${icon('user')}</a>` : ''}` : ''}
     </header>
     <main class="main ${navKind ? '' : 'no-nav'} ${wide ? 'wide' : ''}" id="main" tabindex="-1"><div class="empty"><div class="spinner dark"></div></div></main>
     ${navKind ? html`<nav class="bottom-nav ${staffNav ? 'admin' : ''}" aria-label="${staffNav ? 'Vadovo meniu' : 'Pagrindinis meniu'}">

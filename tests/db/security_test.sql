@@ -335,4 +335,21 @@ do $$ begin
 end $$;
 commit;
 
+-- 12. Projekto vadovas mato objektų QR kodus, bet negali jų keisti
+begin;
+select set_config('request.jwt.claim.sub', (select id::text from profiles where email='vadovas@wf.lt'), true);
+set local role authenticated;
+select t_assert((select count(*) from workplaces where qr_token is not null) >= 1, 'vadovas mato objekto QR kodą');
+update workplaces set name = 'Įsilaužta';
+select t_assert((select count(*) from workplaces where name='Įsilaužta')=0, 'vadovas negali redaguoti objekto');
+do $$ begin
+  begin perform rotate_workplace_qr((select id from workplaces limit 1)); raise exception 'FAIL: vadovas pakeitė QR';
+  exception when insufficient_privilege then raise notice 'PASS: vadovas negali keisti QR kodo'; end;
+end $$;
+commit;
+begin;
+set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000e';
+select t_assert((select count(*) from workplaces)=0, 'darbuotojas nemato QR kodų');
+commit;
+
 select 'ALL DB TESTS PASSED' as result;

@@ -420,7 +420,7 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   await page.waitForSelector('.approve-head');
   check('Projekto vadovas iškart patenka į „Tvirtinti“', page.url().endsWith('/admin/tvirtinti'));
   const navLabels = await page.$$eval('.bottom-nav a', (as) => as.map((a) => a.lastChild.textContent.trim()));
-  check('Projekto vadovo navigacija', navLabels.join('|').startsWith('Tvirtinti|Savaitė|QR|Mano laikas|Profilis'), navLabels.join(' | '));
+  check('Projekto vadovo navigacija', navLabels.join('|') === 'Tvirtinti|Savaitė|Objekto QR|Registruotis|Mano laikas', navLabels.join(' | '));
   const count = (await page.$$('[data-ok]')).length;
   check(`Laukiantys atvykimai/išvykimai rodomi (${count})`, count >= 5);
   const badge = await page.textContent('[data-nav-badge="approvals"]');
@@ -446,6 +446,22 @@ const go = (page, path) => page.evaluate((p) => { history.pushState(null, '', p)
   await page.waitForSelector('text=Viskas patvirtinta');
   check('„Patvirtinti visus“ – eilė tuščia', (await page.$$('[data-ok]')).length === 0);
   await page.screenshot({ path: join(ART, 'manager-02-all-approved.png') });
+
+  // Objekto QR: vadovas rodo kodą darbuotojams per visą ekraną
+  await page.click('.bottom-nav a[href="/admin/objektai"]');
+  await page.waitForSelector('[data-id]');
+  check('Vadovas mato objektus ir jų QR kodus', (await page.$$('[data-id]')).length >= 1);
+  check('Vadovas negali kurti objektų', !(await page.$('[data-new]')));
+  await page.click('[data-id]');
+  await page.waitForSelector('.sheet .qr-box svg');
+  check('Vadovas negali redaguoti ar keisti QR', !(await page.$('.sheet [data-edit]')) && !(await page.$('.sheet [data-rotate]')));
+  await page.click('.sheet [data-show]');
+  await page.waitForSelector('.qr-show .qs-qr svg');
+  const qs = await page.$eval('.qs-qr', (e) => e.getBoundingClientRect().width);
+  check(`QR per visą ekraną (${Math.round(qs)} px pločio)`, qs >= 300);
+  await page.screenshot({ path: join(ART, 'manager-05-qr-fullscreen.png') });
+  await page.click('.qs-close');
+  check('Viso ekrano QR uždaromas', !(await page.$('.qr-show')));
 
   await page.click('.bottom-nav a[href="/admin/savaite"]');
   await page.waitForSelector('table.ts');

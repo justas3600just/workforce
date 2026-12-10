@@ -153,9 +153,9 @@ function visible(table, uid) {
   let rows = table === 'workplace_names' ? db.workplaces.map(({ id, name }) => ({ id, name })) : db[table];
   if (!rows) return null;
   if (admin) return rows;
-  if (table === 'workplaces') return [];
   const manager = me?.role === 'manager' && me?.status === 'approved';
-  if (manager && ['profiles', 'attendance'].includes(table)) return rows;
+  if (manager && ['profiles', 'attendance', 'workplaces'].includes(table)) return rows;
+  if (table === 'workplaces') return [];
   if (table === 'profiles') return rows.filter((r) => r.id === uid);
   if (['attendance', 'documents', 'notifications', 'push_subscriptions'].includes(table)) return rows.filter((r) => r.user_id === uid);
   return rows;
